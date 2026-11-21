@@ -2,6 +2,9 @@
 
 当前项目只导入 `steam_games.csv`，不创建论坛业务表。
 
+首次导入已完成：本地 `postgres.steam_forum` 有 71,429 个游戏，共 13 张表。
+记录数、全量字段和关联核验结果见 [首次导入结果](docs/import-result.md)。
+
 ## 数据库位置
 
 - PostgreSQL：本地实例，端口 `5432`。
