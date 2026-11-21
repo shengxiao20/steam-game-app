@@ -1,0 +1,2 @@
+# Preserve source bytes and accept the original CSV's CRLF line endings.
+steam_games.csv -text whitespace=cr-at-eol
