@@ -18,7 +18,8 @@
     "test:api": "npm run build:api && node --env-file=.env --test --test-concurrency=1 tests/api.test.mjs",
     "test:e2e": "npm run build && node --env-file=.env node_modules/@playwright/test/cli.js test",
     "test": "npm run test:api && npm run test:e2e",
-    "db:fingerprint": "node --env-file=.env scripts/dataset-fingerprint.mjs"
+    "db:fingerprint": "node --env-file=.env scripts/dataset-fingerprint.mjs",
+    "bench:search": "npm run build:api && node --env-file=.env scripts/benchmark-search.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
