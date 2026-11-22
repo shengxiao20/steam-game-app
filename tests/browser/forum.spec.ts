@@ -85,7 +85,7 @@ test('registration, SSR cookies, plaintext posts, replies, editing, deletion and
   expect(hydrationWarnings).toEqual([]);
 });
 
-test('administrator controls hide replies and topics', async ({ page }) => {
+test('administrator moderation and trusted client IP controls work', async ({ page }) => {
   const author = await page.request.post('/api/auth/register', { headers: { origin }, data: { username: 'browser_author', password } });
   expect(author.status()).toBe(201);
   const created = await page.request.post('/api/games/730/threads', { headers: { origin }, data: { title: 'Moderation test', body: 'Moderated body' } });
@@ -111,4 +111,17 @@ test('administrator controls hide replies and topics', async ({ page }) => {
   await page.getByRole('button', { name: '隐藏主题' }).click();
   await expect(page).toHaveURL(`${origin}/games/730`);
   await expect(page.getByText('还没有讨论。来发布第一个主题。')).toBeVisible();
+
+  // Changing forwarding headers must not create a new login quota.
+  const statuses: number[] = [];
+  for (let index = 1; index <= 11; index++) {
+    const response = await page.request.post('/api/auth/login', {
+      headers: { origin, 'x-forwarded-for': `192.0.2.${index}`,
+        'x-steam-forum-client-ip': `198.51.100.${index}` },
+      data: { username: 'forwarded_header_probe', password },
+    });
+    statuses.push(response.status());
+  }
+  expect(statuses.every(status => status === 401 || status === 429)).toBe(true);
+  expect(statuses.at(-1)).toBe(429);
 });
