@@ -1,23 +1,19 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import pg from 'pg';
+import { createGameFixture, testDatabaseUrl } from './database-fixture.mjs';
 import { createApp } from '../apps/api/dist/app.js';
 import { readConfig } from '../apps/api/dist/config.js';
 import { hashPassword, verifyPassword } from '../apps/api/dist/auth/password.js';
 
-if (!process.env.FORUM_TEST_DATABASE_URL) throw new Error('FORUM_TEST_DATABASE_URL is required');
-const url = new URL(process.env.FORUM_TEST_DATABASE_URL);
-if (url.pathname !== '/steam_forum_test') throw new Error('Tests require a separate database named steam_forum_test');
-const client = new pg.Client({ connectionString: url.toString() });
-const config = readConfig({ ...process.env, DATABASE_URL: url.toString(), NODE_ENV: 'test' });
+const config = readConfig({ ...process.env, DATABASE_URL: testDatabaseUrl(), NODE_ENV: 'test' });
+let fixture;
+let client;
 let app;
 let base;
-let ownedSchema = false;
 let requestNumber = 0;
 const password = 'a-strong-test-password';
-const batchId = randomUUID();
 
 async function request(path, { method = 'GET', body, cookie, origin = config.appOrigin, ip } = {}) {
   requestNumber++;
@@ -37,25 +33,8 @@ async function register(username) {
 }
 
 before(async () => {
-  await client.connect();
-  assert.equal((await client.query('SELECT current_database() AS name')).rows[0].name, 'steam_forum_test');
-  const existing = await client.query("SELECT to_regnamespace('steam_forum') AS name");
-  assert.equal(existing.rows[0].name, null, 'Refusing to replace an existing test schema');
-  await client.query('BEGIN');
-  try {
-    await client.query(await readFile(new URL('../sql/schema.sql', import.meta.url), 'utf8'));
-    await client.query(`INSERT INTO steam_forum.import_batches(id,source_file,source_sha256,record_count,quality_report)
-      VALUES ($1,'test.csv',$2,3,'{}')`, [batchId, '0'.repeat(64)]);
-    await client.query(`INSERT INTO steam_forum.games(steam_appid,name,is_released,release_date,achievement_count,is_free,source_initial_price_usd,metacritic_score,import_batch_id)
-      VALUES (730,'Counter-Strike 2',true,'2012-08-21',0,true,0,0,$1),
-             (1000,'Literal 100%_game',true,'2020-01-01',2,false,9.99,80,$1),
-             (1001,'Unreleased Test',false,NULL,0,false,0,0,$1)`, [batchId]);
-    await client.query(`INSERT INTO steam_forum.game_steam_review_stats(steam_appid,total_reviews,positive_reviews,negative_reviews,review_score_code,review_score_description,positive_percentage,import_batch_id)
-      VALUES (730,100,90,10,8,'Very Positive',90,$1),(1000,10,8,2,7,'Positive',80,$1),(1001,0,0,0,0,'No Reviews',0,$1)`, [batchId]);
-    await client.query("INSERT INTO steam_forum.genres(name) VALUES ('Action'); INSERT INTO steam_forum.platforms(name) VALUES ('windows'); INSERT INTO steam_forum.game_genres VALUES (730,1); INSERT INTO steam_forum.game_platforms VALUES (730,1);");
-    await client.query('COMMIT');
-    ownedSchema = true;
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  fixture = await createGameFixture();
+  client = fixture.client;
   const migration = await readFile(new URL('../sql/001_forum.sql', import.meta.url), 'utf8');
   await client.query('BEGIN');
   await assert.rejects(client.query(`${migration}\nSELECT 1 / 0;`), { code: '22012' });
@@ -70,8 +49,7 @@ before(async () => {
 });
 after(async () => {
   if (app) await app.close();
-  if (ownedSchema) await client.query('DROP SCHEMA steam_forum CASCADE');
-  await client.end();
+  if (fixture) await fixture.dispose();
 });
 
 test('password hashes use distinct salts; invalid hashes are errors', async () => {

@@ -1,0 +1,27 @@
+import { readFile } from 'node:fs/promises';
+import { createApp } from '../apps/api/dist/app.js';
+import { readConfig } from '../apps/api/dist/config.js';
+import { createGameFixture, testDatabaseUrl } from './database-fixture.mjs';
+
+const config = readConfig({ ...process.env, DATABASE_URL: testDatabaseUrl(), NODE_ENV: 'test',
+  API_PORT: '3101', APP_ORIGIN: 'http://localhost:3100', COOKIE_SECURE: 'false' });
+const fixture = await createGameFixture();
+try {
+  await fixture.client.query('BEGIN');
+  await fixture.client.query(await readFile(new URL('../sql/001_forum.sql', import.meta.url), 'utf8'));
+  await fixture.client.query('COMMIT');
+} catch (error) {
+  await fixture.client.query('ROLLBACK');
+  await fixture.dispose();
+  throw error;
+}
+const app = await createApp(config);
+await app.listen(config.port, config.host);
+async function shutdown() {
+  await app.close();
+  await fixture.dispose();
+  process.exit(0);
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
+console.log('Isolated browser-test API ready on port 3101');
