@@ -1,0 +1,21 @@
+{
+  "measuredAt": "2026-11-22T04:40:02.280Z",
+  "scope": "All joined game rows, all API fields, all three sort orders, one read-only repeatable-read snapshot",
+  "results": [
+    {
+      "sort": "reviews",
+      "rows": 71429,
+      "sha256": "0b20583c928b2da1fa30bb7d7e3e24e87932c0e544c13dc9d3c46573fc60ea2e"
+    },
+    {
+      "sort": "name",
+      "rows": 71429,
+      "sha256": "022a20e1447a47e13fa98571b85fc139b2108396f19f909eca5aef33eb5f4038"
+    },
+    {
+      "sort": "release",
+      "rows": 71429,
+      "sha256": "f9370da58120632d9bfcf4c2bb9c8585e705c3a34d6e7d8bc31893ec2d8c9b8f"
+    }
+  ]
+}
