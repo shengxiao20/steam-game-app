@@ -1,0 +1,27 @@
+{
+  "name": "steam-game-forum",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": ">=22.22.2 <23" },
+  "scripts": {
+    "build:api": "npm run build --workspace @steam-forum/api",
+    "build:web": "npm run build --workspace @steam-forum/web",
+    "build": "npm run build:api && npm run build:web",
+    "typecheck": "npm run build:api && npm run typecheck --workspace @steam-forum/web",
+    "dev:api": "concurrently -k \"tsc -p apps/api/tsconfig.json --watch\" \"node --env-file=.env --watch apps/api/dist/main.js\"",
+    "dev:web": "npm run dev --workspace @steam-forum/web",
+    "dev": "npm run build:api && concurrently -k -n api,web \"npm run dev:api\" \"npm run dev:web\"",
+    "start:api": "node --env-file=.env apps/api/dist/main.js",
+    "start:web": "node --env-file=.env apps/web/.output/server/index.mjs",
+    "db:migrate": "node --env-file=.env scripts/migrate.mjs",
+    "test:api": "npm run build:api && node --env-file=.env --test --test-concurrency=1 tests/api.test.mjs",
+    "test:e2e": "playwright test",
+    "test": "npm run test:api"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "concurrently": "9.2.1",
+    "typescript": "5.9.3"
+  }
+}
