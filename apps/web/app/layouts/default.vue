@@ -19,6 +19,5 @@ const { pending, message, execute } = useAction();
     </header>
     <p v-if="message" class="alert container" role="alert">{{ message }}</p>
     <main id="main" class="container"><slot /></main>
-    <footer class="site-footer container"><span>GAME COMMONS · 让游戏有自己的讨论空间</span><span>游戏信息来自 CSV 数据集，非 Steam 实时数据。本站与 Valve 无隶属关系。</span></footer>
   </div>
 </template>

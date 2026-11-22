@@ -9,7 +9,7 @@ watch(() => route.query, (query) => {
   fields.sort = query.sort === undefined ? 'reviews' : queryValue(query.sort);
 }, { immediate: true });
 const { data: filters, error: filtersError, pending: filtersPending, refresh: refreshFilters } = await useApiFetch<Filters>('/api/games/filters', { key: 'game-filters' });
-const { data: games, error, pending, refresh } = await useApiFetch<Page<Game>>('/api/games', { query: computed(() => route.query) });
+const { data: games, error, pending, refresh } = await useApiFetch<Page<Game>>('/api/games', { query: computed(() => ({ limit: 24, ...route.query })) });
 async function search() {
   const query: Record<string, string> = {};
   for (const [key, value] of Object.entries(fields)) if (value !== '') query[key] = value;
@@ -20,10 +20,8 @@ async function changePage(page: number) { await navigateTo({ path: '/', query: {
 
 <template>
   <section class="hero">
-    <p class="eyebrow">EXPLORE. PLAY. DISCUSS.</p>
-    <h1>找到你的游戏。<br><span>开始新的讨论。</span></h1>
-    <p>从 Steam 数据集发现游戏，分享体验、攻略与问题。</p>
-    <div class="hero-tags"><span>名称搜索</span><span>类型与平台筛选</span><span>每款游戏的讨论区</span></div>
+    <h1>游戏目录</h1>
+    <p>发现游戏，交流攻略与体验。</p>
   </section>
   <AsyncPanel :pending="filtersPending" :error="filtersError" @retry="refreshFilters()">
     <form v-if="filters" class="search-panel panel" @submit.prevent="search">
@@ -36,18 +34,18 @@ async function changePage(page: number) { await navigateTo({ path: '/', query: {
     </form>
   </AsyncPanel>
   <section class="catalogue">
-    <div class="section-heading"><h2>游戏目录</h2><span v-if="games" class="muted">{{ formatCount(games.total) }} 个匹配结果</span></div>
+    <div class="section-heading"><h2>游戏列表</h2><span v-if="games" class="muted">{{ formatCount(games.total) }} 个匹配结果</span></div>
     <AsyncPanel :pending="pending" :error="error" @retry="refresh()">
       <template v-if="games">
         <div v-if="games.items.length" class="game-grid">
           <NuxtLink v-for="game in games.items" :key="game.steamAppid" :to="`/games/${game.steamAppid}`" class="game-card panel">
             <div class="game-card-top"><span class="game-letter" :style="{ '--game-hue': game.steamAppid % 360 }" aria-hidden="true">{{ game.name.slice(0, 1).toUpperCase() }}</span><span class="tag">{{ game.isFree ? '免费' : '非免费' }}</span></div>
             <h3>{{ game.name }}</h3><p class="muted">App {{ game.steamAppid }} · {{ game.isReleased ? game.releaseDate : '未发行' }}</p>
-            <div class="game-stats"><span><strong>{{ formatCount(game.totalReviews) }}</strong> 来源评价</span><span><strong>{{ game.positivePercentage }}%</strong> 好评比例</span></div>
-            <div class="game-card-bottom"><span>来源初始价格 ${{ game.sourceInitialPriceUsd }}</span><span>查看讨论 →</span></div>
+            <div class="game-stats"><span><strong>{{ formatCount(game.totalReviews) }}</strong> Steam 评价</span><span><strong>{{ game.positivePercentage }}%</strong> 好评比例</span></div>
+            <div class="game-card-bottom"><span>初始价 ${{ game.sourceInitialPriceUsd }}</span><span>查看讨论 →</span></div>
           </NuxtLink>
         </div>
-        <div v-else class="empty-state">没有匹配的游戏。请修改搜索词或筛选条件。</div>
+        <div v-else class="empty-state">暂无匹配游戏</div>
         <PageNav :page="games.page" :limit="games.limit" :total="games.total" @change="changePage" />
       </template>
     </AsyncPanel>
