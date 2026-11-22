@@ -19,7 +19,7 @@ export async function createGameFixture() {
     }
     await client.query('BEGIN');
     try {
-      await client.query(await readFile(new URL('../sql/schema.sql', import.meta.url), 'utf8'));
+      await client.query(await readFile(new URL('../data/schema.sql', import.meta.url), 'utf8'));
       await client.query(await readFile(new URL('./fixtures/games.sql', import.meta.url), 'utf8'));
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; }

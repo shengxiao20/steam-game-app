@@ -50,7 +50,7 @@ try {
       const admin = new pg.Client({ connectionString: instance.connectionString }); await admin.connect();
       try {
         await admin.query('BEGIN');
-        const migration = await readFile(new URL('../sql/002_game_indexes.sql', import.meta.url), 'utf8');
+        const migration = await readFile(new URL('../data/002_game_indexes.sql', import.meta.url), 'utf8');
         await admin.query(migration);
         await admin.query('INSERT INTO steam_forum.schema_migrations(version,sha256) VALUES($1,$2)',
           ['002_game_indexes', createHash('sha256').update(migration).digest('hex')]);

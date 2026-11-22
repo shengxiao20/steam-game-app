@@ -38,7 +38,7 @@ async function register(username) {
 before(async () => {
   fixture = await createGameFixture();
   client = fixture.client;
-  const migration = await readFile(new URL('../sql/001_forum.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../data/001_forum.sql', import.meta.url), 'utf8');
   await client.query('BEGIN');
   await assert.rejects(client.query(`${migration}\nSELECT 1 / 0;`), { code: '22012' });
   await client.query('ROLLBACK');
@@ -66,13 +66,13 @@ test('password hashes use distinct salts; invalid hashes are errors', async () =
 
 test('migration re-run fails and rolls back without changing games', async () => {
   await client.query('BEGIN');
-  await assert.rejects(client.query(await readFile(new URL('../sql/001_forum.sql', import.meta.url), 'utf8')), { code: '42P07' });
+  await assert.rejects(client.query(await readFile(new URL('../data/001_forum.sql', import.meta.url), 'utf8')), { code: '42P07' });
   await client.query('ROLLBACK');
   assert.equal((await client.query('SELECT count(*)::integer AS count FROM steam_forum.games')).rows[0].count, 3);
 });
 
 test('index migration rolls back on failure, records its hash and rejects repeat application', async () => {
-  const migration = await readFile(new URL('../sql/002_game_indexes.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../data/002_game_indexes.sql', import.meta.url), 'utf8');
   await client.query('BEGIN');
   await assert.rejects(client.query(`${migration}\nSELECT 1 / 0;`), { code: '22012' });
   await client.query('ROLLBACK');
