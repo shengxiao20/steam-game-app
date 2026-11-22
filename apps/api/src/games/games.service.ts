@@ -37,8 +37,14 @@ export class GamesService {
     const from = `FROM steam_forum.games g JOIN steam_forum.game_steam_review_stats s ON s.steam_appid=g.steam_appid ${where}`;
     const [count] = await this.db.query<{ total: number }>(`SELECT count(*)::integer AS total ${from}`, values);
     const order = { reviews: 's.total_reviews DESC', name: 'g.name ASC', release: 'g.release_date DESC NULLS LAST' }[input.sort];
-    const items = await this.db.query<Game>(
-      `SELECT ${GAME_FIELDS} ${from} ORDER BY ${order}, g.steam_appid ASC LIMIT ${bind(input.limit)} OFFSET ${bind((input.page - 1) * input.limit)}`, values);
+    // Select IDs first. Fetch display fields only for the requested page.
+    const items = await this.db.query<Game>(`WITH page_keys AS MATERIALIZED (
+      SELECT g.steam_appid ${from}
+      ORDER BY ${order}, g.steam_appid ASC LIMIT ${bind(input.limit)} OFFSET ${bind((input.page - 1) * input.limit)}
+    ) SELECT ${GAME_FIELDS}
+      FROM page_keys p JOIN steam_forum.games g ON g.steam_appid=p.steam_appid
+      JOIN steam_forum.game_steam_review_stats s ON s.steam_appid=p.steam_appid
+      ORDER BY ${order}, g.steam_appid ASC`, values);
     return { items, total: count!.total, page: input.page, limit: input.limit };
   }
   async detail(appid: number): Promise<GameDetail> {

@@ -1,6 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { createGameFixture, testDatabaseUrl } from './database-fixture.mjs';
 import { createApp } from '../apps/api/dist/app.js';
@@ -68,6 +71,31 @@ test('migration re-run fails and rolls back without changing games', async () =>
   assert.equal((await client.query('SELECT count(*)::integer AS count FROM steam_forum.games')).rows[0].count, 3);
 });
 
+test('index migration rolls back on failure, records its hash and rejects repeat application', async () => {
+  const migration = await readFile(new URL('../sql/002_game_indexes.sql', import.meta.url), 'utf8');
+  await client.query('BEGIN');
+  await assert.rejects(client.query(`${migration}\nSELECT 1 / 0;`), { code: '22012' });
+  await client.query('ROLLBACK');
+  assert.equal((await client.query("SELECT to_regclass('steam_forum.games_name_trgm_idx') AS name")).rows[0].name, null);
+  assert.equal((await client.query("SELECT count(*)::integer AS n FROM pg_extension WHERE extname='pg_trgm'")).rows[0].n, 0);
+  const run = promisify(execFile);
+  const args = [fileURLToPath(new URL('../scripts/migrate.mjs', import.meta.url)), '002_game_indexes'];
+  const options = { env: { ...process.env, DATABASE_URL: testDatabaseUrl() } };
+  const applied = await run(process.execPath, args, options);
+  assert.match(applied.stdout, /Applied 002_game_indexes/);
+  const [record] = (await client.query("SELECT sha256 FROM steam_forum.schema_migrations WHERE version='002_game_indexes'")).rows;
+  assert.equal(record.sha256, createHash('sha256').update(migration).digest('hex'));
+  const indexes = (await client.query("SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='steam_forum' AND indexname IN ('games_name_trgm_idx','games_name_appid_idx','games_release_appid_idx') ORDER BY indexname")).rows;
+  assert.equal(indexes.length, 3);
+  assert.match(indexes.find(index => index.indexname === 'games_name_trgm_idx').indexdef, /USING gin/);
+  assert.match(indexes.find(index => index.indexname === 'games_release_appid_idx').indexdef, /release_date DESC NULLS LAST, steam_appid/);
+  await assert.rejects(run(process.execPath, args, options), error => {
+    assert.match(error.stderr, /extension "pg_trgm" already exists/);
+    return true;
+  });
+  assert.equal((await client.query('SELECT count(*)::integer AS n FROM steam_forum.games')).rows[0].n, 3);
+});
+
 test('game listing supports stable pagination, filters and literal search', async () => {
   const first = await request('/games?limit=1');
   assert.equal(first.status, 200);
@@ -81,6 +109,35 @@ test('game listing supports stable pagination, filters and literal search', asyn
   assert.equal((await request('/games?search=%27%20OR%201%3D1--')).data.total, 0);
   assert.equal((await request('/games?sort=name')).data.items[0].name, 'Counter-Strike 2');
   assert.equal((await request('/games?sort=release')).data.items[0].steamAppid, 1000);
+});
+
+test('ID-first pagination preserves ties, null dates and exclusion of games without review rows', async () => {
+  const ids = [1002, 1003, 1004];
+  try {
+    for (const id of ids) await client.query(`INSERT INTO steam_forum.games
+      (steam_appid,name,is_released,release_date,achievement_count,is_free,source_initial_price_usd,metacritic_score,import_batch_id)
+      SELECT $1,name,is_released,release_date,achievement_count,is_free,source_initial_price_usd,metacritic_score,import_batch_id
+      FROM steam_forum.games WHERE steam_appid=730`, [id]);
+    for (const id of ids.slice(0, 2)) await client.query(`INSERT INTO steam_forum.game_steam_review_stats
+      (steam_appid,total_reviews,positive_reviews,negative_reviews,review_score_code,review_score_description,positive_percentage,import_batch_id)
+      SELECT $1,total_reviews,positive_reviews,negative_reviews,review_score_code,review_score_description,positive_percentage,import_batch_id
+      FROM steam_forum.game_steam_review_stats WHERE steam_appid=730`, [id]);
+    for (const sort of ['reviews', 'name']) {
+      const page = await request(`/games?limit=2&page=2&sort=${sort}`);
+      assert.equal(page.data.total, 5);
+      assert.deepEqual(page.data.items.map(game => game.steamAppid), [1003, 1000]);
+    }
+    const released = await request('/games?limit=2&page=2&sort=release');
+    assert.deepEqual(released.data.items.map(game => game.steamAppid), [1002, 1003]);
+    const last = await request('/games?limit=1&page=5&sort=release');
+    assert.equal(last.data.items[0].steamAppid, 1001);
+    assert.equal(last.data.items[0].releaseDate, null);
+    const missingReview = await request('/games/1004');
+    assert.equal(missingReview.status, 404);
+  } finally {
+    await client.query('DELETE FROM steam_forum.game_steam_review_stats WHERE steam_appid=ANY($1::integer[])', [ids]);
+    await client.query('DELETE FROM steam_forum.games WHERE steam_appid=ANY($1::integer[])', [ids]);
+  }
 });
 
 test('details preserve source prices and zero values; missing games return 404', async () => {
