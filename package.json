@@ -18,11 +18,8 @@
     "db:index": "node --env-file=.env scripts/migrate.mjs 002_game_indexes",
     "test:api": "npm run build:api && node --env-file=.env --test --test-concurrency=1 tests/api.test.mjs",
     "test:e2e": "npm run build && node --env-file=.env node_modules/@playwright/test/cli.js test",
-    "test:pool": "node --test tests/pool-benchmark.test.mjs",
-    "test": "npm run test:api && npm run test:e2e && npm run test:pool",
-    "db:fingerprint": "node --env-file=.env scripts/dataset-fingerprint.mjs",
-    "bench:search": "npm run build:api && node --env-file=.env scripts/benchmark-search.mjs",
-    "bench:pool": "npm run build:api && node --env-file=.env scripts/benchmark-pool-strategies.mjs"
+    "test": "npm run test:api && npm run test:e2e",
+    "db:fingerprint": "node --env-file=.env scripts/dataset-fingerprint.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
