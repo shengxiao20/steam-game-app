@@ -1,13 +1,45 @@
+# Local configuration and tools
 .codegraph/
-__pycache__/
-*.py[cod]
-.venv/
 .env
 .env.*
 !.env.example
+.DS_Store
+
+# Dependencies and Python caches
 node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build output and caches
 dist/
 .nuxt/
 .output/
+.cache/
+*.tsbuildinfo
+
+# Test reports and coverage
 playwright-report/
+playwright/.cache/
 test-results/
+coverage/
+.nyc_output/
+htmlcov/
+.coverage
+.coverage.*
+
+# Generated benchmark results and database fingerprint
+/benchmarks/**/*.json
+/benchmarks/**/*.csv
+/docs/dataset-fingerprint.json
+
+# Runtime and temporary files
+*.log
+*.pid
+*.pid.lock
+*.tmp
+/tmp/
+/temp/

@@ -1,7 +1,0 @@
-{
-  "acceptedForFinalComparison": false,
-  "reason": "The initial load generator reused a single AbortSignal. Node.js emitted MaxListenersExceededWarning during this run, which can distort client throughput.",
-  "allRawSamplesRetained": true,
-  "replacementRun": "../pool-strategies-clean/",
-  "fix": "Each fetch uses a separate dependent AbortSignal. The parent cancellation controller remains shared, without adding every fetch listener directly to it."
-}
