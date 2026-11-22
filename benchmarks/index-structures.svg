@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1740" viewBox="0 0 1600 1740" role="img" aria-labelledby="title description">
+  <title id="title">Steam 游戏索引：B-tree 与 GIN 逻辑结构</title>
+  <desc id="description">名称和日期排序索引以 B+ 树式示意展示，叶子键和堆表位置来自真实数据。分隔键、层级和分页均为示意，不代表实际物理索引页。GIN 展示 Counter 词片集合求交，实际计划有55条索引候选和53行堆表结果。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#60718b"/></marker>
+    <style>
+      text { font-family: system-ui, -apple-system, 'PingFang SC', sans-serif; fill: #243047; }
+      .title { font-size: 29px; font-weight: 650; }
+      .heading { font-size: 22px; font-weight: 600; }
+      .body { font-size: 18px; }
+      .small { font-size: 16px; fill: #58657a; }
+      .key { font-family: ui-monospace, 'SFMono-Regular', monospace; font-size: 17px; }
+      .panel { fill: #fff; stroke: #d8e0ea; stroke-width: 1.5; }
+      .node { fill: #edf2fc; stroke: #9bb0d0; stroke-width: 1.5; }
+      .leaf { fill: #f8fafc; stroke: #b8c7d9; stroke-width: 1.5; }
+      .edge { fill: none; stroke: #60718b; stroke-width: 2; marker-end: url(#arrow); }
+      .siblings { fill: none; stroke: #8a99ae; stroke-width: 1.6; stroke-dasharray: 5 4; marker-start: url(#arrow); marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1600" height="1740" fill="#f1f5f9"/>
+  <text x="40" y="50" class="title">建索引后：有序树负责排序，GIN 负责名称子串检索</text>
+  <text x="40" y="82" class="small">逻辑示意；叶子样例真实。根分隔值、节点分组、层数和叶页边界未从物理索引导出。</text>
+
+  <rect x="30" y="110" width="1540" height="410" rx="12" class="panel"/>
+  <text x="55" y="149" class="heading">1. games_name_appid_idx：按 (name ASC, steam_appid ASC) 排序</text>
+  <rect x="390" y="172" width="820" height="73" rx="8" class="node"/>
+  <text x="800" y="197" text-anchor="middle" class="body">根节点：示意分隔键与子页指针</text>
+  <text x="800" y="226" text-anchor="middle" class="key">("Counter-Strike 2", 730)  |  ("Stardew Valley", 413150)</text>
+  <path d="M545 245V265H280V291" class="edge"/>
+  <path d="M800 245V291" class="edge"/>
+  <path d="M1060 245V265H1335V291" class="edge"/>
+  <rect x="55" y="296" width="450" height="144" rx="8" class="leaf"/>
+  <rect x="535" y="296" width="545" height="144" rx="8" class="leaf"/>
+  <rect x="1110" y="296" width="435" height="144" rx="8" class="leaf"/>
+  <text x="74" y="322" class="small">叶子样例：较小名称</text>
+  <text x="74" y="353" class="key">ASYLUM, 230210</text>
+  <text x="74" y="378" class="small">堆表 TID (341,56)</text>
+  <text x="74" y="407" class="key">Baldur's Gate 3, 1086940</text>
+  <text x="74" y="430" class="small">堆表 TID (852,2)</text>
+  <text x="554" y="322" class="small">叶子样例：中间名称范围</text>
+  <text x="554" y="352" class="key">Counter-Strike 2, 730  TID (853,26)</text>
+  <text x="554" y="385" class="key">Cyberpunk 2077, 1091500  TID (904,11)</text>
+  <text x="554" y="418" class="key">Grand Theft Auto V, 271590  TID (838,17)</text>
+  <text x="1129" y="322" class="small">叶子样例：较大名称</text>
+  <text x="1129" y="355" class="key">Stardew Valley, 413150</text>
+  <text x="1129" y="384" class="small">堆表 TID (711,50)</text>
+  <text x="1129" y="418" class="small">还包含其他真实游戏键，此处省略。</text>
+  <path d="M505 423H535" class="siblings"/>
+  <path d="M1080 423H1110" class="siblings"/>
+  <text x="55" y="490" class="small">叶页之间可顺序扫描；App ID 作为同名游戏的次级排序键。TID 是堆页号和页内行号，不是 App ID。</text>
+
+  <rect x="30" y="550" width="1540" height="400" rx="12" class="panel"/>
+  <text x="55" y="589" class="heading">2. games_release_appid_idx：按 (release_date DESC NULLS LAST, steam_appid ASC) 排序</text>
+  <rect x="390" y="612" width="820" height="73" rx="8" class="node"/>
+  <text x="800" y="639" text-anchor="middle" class="body">根节点：示意日期范围分隔</text>
+  <text x="800" y="669" text-anchor="middle" class="key">较新日期  |  较旧日期  |  NULL 位于最后</text>
+  <path d="M545 685V705H280V729" class="edge"/>
+  <path d="M800 685V729" class="edge"/>
+  <path d="M1060 685V705H1335V729" class="edge"/>
+  <rect x="55" y="734" width="450" height="138" rx="8" class="leaf"/>
+  <rect x="535" y="734" width="545" height="138" rx="8" class="leaf"/>
+  <rect x="1110" y="734" width="435" height="138" rx="8" class="leaf"/>
+  <text x="74" y="761" class="small">真实日期键样例</text>
+  <text x="74" y="793" class="key">2023-08-03, 1086940  (852,2)</text>
+  <text x="74" y="830" class="key">2020-12-09, 1091500  (904,11)</text>
+  <text x="554" y="761" class="small">真实日期键样例</text>
+  <text x="554" y="793" class="key">2016-02-26, 413150  (711,50)</text>
+  <text x="554" y="823" class="key">2015-04-13, 271590  (838,17)</text>
+  <text x="554" y="853" class="key">2012-08-21, 730  (853,26)</text>
+  <text x="1129" y="761" class="small">未发行日期 NULL 的真实样例</text>
+  <text x="1129" y="795" class="key">NULL, 230210</text>
+  <text x="1129" y="828" class="small">ASYLUM，TID (341,56)</text>
+  <text x="55" y="918" class="small">排序方向及 NULL 位置与 SQL 一致。当前 LIMIT 24 的日期 ID 查询通过 Index Only Scan 读取 24 行。</text>
+
+  <rect x="30" y="980" width="1540" height="665" rx="12" class="panel"/>
+  <text x="55" y="1021" class="heading">3. games_name_trgm_idx：GIN 倒排结构，不是按完整游戏名排列的 B+ 树</text>
+  <rect x="360" y="1049" width="880" height="65" rx="8" class="node"/>
+  <text x="800" y="1089" text-anchor="middle" class="key">name ILIKE '%Counter%'；可提取词片 cou / oun / unt / nte / ter</text>
+  <path d="M800 1114V1144" class="edge"/>
+  <rect x="95" y="1152" width="1410" height="59" rx="8" class="leaf"/>
+  <text x="800" y="1189" text-anchor="middle" class="body">GIN 根据词片键取得 TID 集合；这些集合和内部 posting 页的完整内容未导出。</text>
+  <rect x="65" y="1241" width="270" height="73" rx="8" class="node"/>
+  <rect x="365" y="1241" width="270" height="73" rx="8" class="node"/>
+  <rect x="665" y="1241" width="270" height="73" rx="8" class="node"/>
+  <rect x="965" y="1241" width="270" height="73" rx="8" class="node"/>
+  <rect x="1265" y="1241" width="270" height="73" rx="8" class="node"/>
+  <text x="200" y="1285" text-anchor="middle" class="key">cou : P(cou)</text>
+  <text x="500" y="1285" text-anchor="middle" class="key">oun : P(oun)</text>
+  <text x="800" y="1285" text-anchor="middle" class="key">unt : P(unt)</text>
+  <text x="1100" y="1285" text-anchor="middle" class="key">nte : P(nte)</text>
+  <text x="1400" y="1285" text-anchor="middle" class="key">ter : P(ter)</text>
+  <path d="M200 1314V1335H800V1360" class="edge"/>
+  <path d="M500 1314V1335" class="edge"/>
+  <path d="M800 1314V1360" class="edge"/>
+  <path d="M1100 1314V1335H800" class="edge"/>
+  <path d="M1400 1314V1335H1100" class="edge"/>
+  <rect x="455" y="1367" width="690" height="72" rx="8" class="node"/>
+  <text x="800" y="1395" text-anchor="middle" class="body">词片集合求交，形成候选位图</text>
+  <text x="800" y="1422" text-anchor="middle" class="small">当前执行计划：Bitmap Index Scan 返回 55 条候选</text>
+  <path d="M800 1439V1466" class="edge"/>
+  <rect x="345" y="1473" width="910" height="90" rx="8" class="leaf"/>
+  <text x="800" y="1506" text-anchor="middle" class="body">按 TID 访问堆表，检查可见性并重检完整 ILIKE 条件</text>
+  <text x="800" y="1538" text-anchor="middle" class="small">当前计划输出 53 行：包括 Counter-Strike 2，也包括名字含 Encounter 的游戏。</text>
+  <text x="55" y="1605" class="small">快在先缩小候选范围，不必逐行对 71,429 个完整游戏名做字符串匹配；候选不等于最终匹配。</text>
+  <text x="40" y="1685" class="small">说明：B-tree 是 PostgreSQL 的实现名称；图采用 B+ 树式教学表示。索引不存完整游戏对象，通常以 TID 指向堆表行。</text>
+  <text x="40" y="1715" class="small">TID 可随更新、VACUUM FULL 等变化；两字符模式和深分页 OFFSET 仍有成本，不保证所有查询同倍率加速。</text>
+</svg>
