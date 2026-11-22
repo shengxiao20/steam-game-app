@@ -55,7 +55,6 @@ export async function createApp(config: AppConfig): Promise<NestExpressApplicati
     next();
   });
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true, forbidUnknownValues: true }));
-  app.enableShutdownHooks();
   await app.init();
   return app;
 }

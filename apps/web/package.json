@@ -1,0 +1,19 @@
+{
+  "name": "@steam-forum/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1 --port 3000 --dotenv ../../.env",
+    "build": "nuxt build --dotenv ../../.env",
+    "typecheck": "nuxt typecheck --dotenv ../../.env",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@steam-forum/contracts": "0.1.0",
+    "nuxt": "4.4.2",
+    "vue": "3.5.46",
+    "vue-router": "5.5.1"
+  },
+  "devDependencies": { "vue-tsc": "3.2.5" }
+}
