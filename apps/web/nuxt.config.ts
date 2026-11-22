@@ -1,5 +1,8 @@
+import clientAddressModule from './modules/client-address';
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
+  modules: [clientAddressModule],
   devtools: { enabled: false },
   css: ['~/assets/main.css'],
   typescript: { strict: true },
