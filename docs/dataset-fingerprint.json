@@ -1,0 +1,54 @@
+{
+  "import_batches": {
+    "count": 1,
+    "sha256": "43ac982a5dfad4cc5978cca5d6d63629f711f5426cf06761b08d74f26d5c60d9"
+  },
+  "raw_games": {
+    "count": 71429,
+    "sha256": "b3f8fbf027af2f00935896c614c944c29685eb1fcaf5308344f7a2d16e99635d"
+  },
+  "games": {
+    "count": 71429,
+    "sha256": "2375181fe0ba7b1301d7a9a1bbf482cf84285c72c71c02437d103a4ccf8e384b"
+  },
+  "game_steam_review_stats": {
+    "count": 71429,
+    "sha256": "f64175dd6846a7454be18dbcabd7411ed8c7ec057e7b19af9bf4805da71736fa"
+  },
+  "companies": {
+    "count": 58809,
+    "sha256": "9e2ed65e0e434b212b095e0377f183cb25175da791b16efd8091321ceed756d2"
+  },
+  "game_companies": {
+    "count": 151144,
+    "sha256": "ef5579b605920955ea27915a6ed2de043ee0d663cb7c9cb543f516c337c4ef66"
+  },
+  "genres": {
+    "count": 33,
+    "sha256": "acf88f77aeec6cd787417531f89db65a8bf9ccba0196372d5ce4f79e35f63e07"
+  },
+  "game_genres": {
+    "count": 206608,
+    "sha256": "c26717999ab55dd16e311df87d5eb1f2dac81213ecc31abe4313323a70df5cc0"
+  },
+  "categories": {
+    "count": 42,
+    "sha256": "b0ea46d4ff63fa576faf7bd06d46ed61288d940d38eb9a3d5fce43f81f690c5a"
+  },
+  "game_categories": {
+    "count": 292531,
+    "sha256": "8035490eda870f338b869071d888baf9a6240d84b155a322e6abebfac1e27f8d"
+  },
+  "platforms": {
+    "count": 3,
+    "sha256": "63019839a1e3128520c468718b072c52b9aa2034d523a73c0f03ae8425cf35fa"
+  },
+  "game_platforms": {
+    "count": 95304,
+    "sha256": "6f53f8d1901f89db40b4feb6eb34dc5e21aa29332b278eee524db5f836f202d2"
+  },
+  "game_additional_content": {
+    "count": 23935,
+    "sha256": "99047b91e8d0807f1b5266150bfc7cdd8d5c0485f7eeafda25f6147b04058685"
+  }
+}
