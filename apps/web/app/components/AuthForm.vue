@@ -18,13 +18,11 @@ async function submit() {
 
 <template>
   <section class="auth-page panel">
-    <p class="eyebrow">YOUR COMMUNITY ACCOUNT</p><h1>{{ label }}</h1>
-    <p class="muted">{{ mode === 'register' ? '创建账号后即可参与每款游戏的讨论。' : '登录后继续你的游戏讨论。' }}</p>
+    <h1>{{ label }}</h1>
+    <p class="muted">{{ mode === 'register' ? '创建账号，参与游戏讨论。' : '登录后参与游戏讨论。' }}</p>
     <form class="stack" @submit.prevent="submit">
-      <label>用户名<input v-model="username" name="username" autocomplete="username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]{3,24}" :disabled="pending"></label>
-      <p class="field-help">3–24 位英文字母、数字或下划线，不区分大小写。</p>
-      <label>密码<input v-model="password" name="password" type="password" :autocomplete="mode === 'register' ? 'new-password' : 'current-password'" required minlength="12" maxlength="128" :disabled="pending"></label>
-      <p class="field-help">12–128 个字符。请勿使用其他网站的密码。</p>
+      <label>用户名<input v-model="username" name="username" autocomplete="username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]{3,24}" placeholder="3–24 位英文字母、数字或下划线" :disabled="pending"></label>
+      <label>密码<input v-model="password" name="password" type="password" :autocomplete="mode === 'register' ? 'new-password' : 'current-password'" required minlength="12" maxlength="128" placeholder="12–128 个字符" :disabled="pending"></label>
       <p v-if="message" class="alert" role="alert">{{ message }}</p>
       <button class="button" :disabled="pending">{{ pending ? '正在提交…' : label }}</button>
     </form>

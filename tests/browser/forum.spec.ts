@@ -12,14 +12,43 @@ test('guests can browse, search, paginate and use the mobile layout', async ({ p
   await page.getByRole('button', { name: '下一页' }).click();
   await expect(page.getByRole('heading', { name: 'Literal 100%_game' })).toBeVisible();
   await page.getByLabel('搜索游戏').fill('Counter');
+  const searchResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/games' && url.searchParams.get('search') === 'Counter';
+  });
   await page.getByRole('button', { name: '搜索', exact: true }).click();
+  expect((await (await searchResponse).json()).limit).toBe(24);
   await expect(page.locator('.game-card')).toHaveCount(1);
   await page.locator('.game-card').click();
   await expect(page.getByRole('heading', { name: 'Counter-Strike 2', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: '登录后发帖' })).toBeVisible();
-  await expect(page.getByText('价格和免费标记独立展示。')).toBeVisible();
+  await expect(page.locator('.source-panel .field-help')).toHaveText('Steam 数据集中的评价与初始价格。');
+  await expect(page.locator('.site-footer')).toHaveCount(0);
   await page.goto('/games/999999');
   await expect(page.getByRole('alert')).toContainText('游戏不存在');
+  // Use a controlled 24-item response to check full rows without changing database fixtures.
+  const sampleResponse = await page.request.get('/api/games?limit=1');
+  expect(sampleResponse.status()).toBe(200);
+  const sample = (await sampleResponse.json()).items[0];
+  const items = Array.from({ length: 24 }, (_, index) => ({ ...sample,
+    steamAppid: 50000 + index, name: `Grid game ${index + 1}` }));
+  await page.route('**/api/games?*', async route => {
+    expect(new URL(route.request().url()).searchParams.get('limit')).toBe('24');
+    await route.fulfill({ json: { items, total: 24, page: 1, limit: 24 } });
+  });
+  await page.goto('/');
+  await page.getByLabel('排序').selectOption('name');
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect(page.locator('.game-card')).toHaveCount(24);
+  expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(3);
+  const desktopRow = await page.locator('.game-card').evaluateAll(cards => cards.slice(-3).map(card => card.getBoundingClientRect().top));
+  expect(new Set(desktopRow).size).toBe(1);
+  await page.screenshot({ path: info.outputPath('catalogue-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 800, height: 900 });
+  expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  const tabletRow = await page.locator('.game-card').evaluateAll(cards => cards.slice(-2).map(card => card.getBoundingClientRect().top));
+  expect(new Set(tabletRow).size).toBe(1);
+  await page.unroute('**/api/games?*');
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   await expect(page.locator('.game-card')).toHaveCount(3);
@@ -80,7 +109,7 @@ test('registration, SSR cookies, plaintext posts, replies, editing, deletion and
   await page.goto(threadUrl);
   await page.getByRole('button', { name: '删除主题' }).click();
   await expect(page).toHaveURL(`${origin}/games/730`);
-  await expect(page.getByText('还没有讨论。来发布第一个主题。')).toBeVisible();
+  await expect(page.getByText('暂无主题')).toBeVisible();
   expect(errors).toEqual([]);
   expect(hydrationWarnings).toEqual([]);
 });
@@ -110,7 +139,7 @@ test('administrator moderation and trusted client IP controls work', async ({ pa
   await expect(page.locator('.reply-card')).toHaveCount(0);
   await page.getByRole('button', { name: '隐藏主题' }).click();
   await expect(page).toHaveURL(`${origin}/games/730`);
-  await expect(page.getByText('还没有讨论。来发布第一个主题。')).toBeVisible();
+  await expect(page.getByText('暂无主题')).toBeVisible();
 
   // Changing forwarding headers must not create a new login quota.
   const statuses: number[] = [];
