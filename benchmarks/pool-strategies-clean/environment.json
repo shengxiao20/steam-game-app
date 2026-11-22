@@ -1,0 +1,126 @@
+{
+  "identity": {
+    "username": "I604724",
+    "version": "14.22 (Homebrew)",
+    "encoding": "UTF8",
+    "collate": "en_US.UTF-8",
+    "ctype": "en_US.UTF-8",
+    "system_id": "7634012268604834877"
+  },
+  "versions": {
+    "postgres": "postgres (PostgreSQL) 14.22 (Homebrew)",
+    "initdb": "initdb (PostgreSQL) 14.22 (Homebrew)",
+    "pg_dump": "pg_dump (PostgreSQL) 14.22 (Homebrew)",
+    "psql": "psql (PostgreSQL) 14.22 (Homebrew)"
+  },
+  "settings": [
+    {
+      "name": "cpu_index_tuple_cost",
+      "setting": "0.005"
+    },
+    {
+      "name": "cpu_operator_cost",
+      "setting": "0.0025"
+    },
+    {
+      "name": "cpu_tuple_cost",
+      "setting": "0.01"
+    },
+    {
+      "name": "effective_cache_size",
+      "setting": "524288"
+    },
+    {
+      "name": "jit",
+      "setting": "on"
+    },
+    {
+      "name": "jit_above_cost",
+      "setting": "100000"
+    },
+    {
+      "name": "jit_inline_above_cost",
+      "setting": "500000"
+    },
+    {
+      "name": "jit_optimize_above_cost",
+      "setting": "500000"
+    },
+    {
+      "name": "maintenance_work_mem",
+      "setting": "65536"
+    },
+    {
+      "name": "max_connections",
+      "setting": "100"
+    },
+    {
+      "name": "max_parallel_workers",
+      "setting": "8"
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "setting": "2"
+    },
+    {
+      "name": "max_worker_processes",
+      "setting": "8"
+    },
+    {
+      "name": "min_parallel_index_scan_size",
+      "setting": "64"
+    },
+    {
+      "name": "min_parallel_table_scan_size",
+      "setting": "1024"
+    },
+    {
+      "name": "parallel_setup_cost",
+      "setting": "1000"
+    },
+    {
+      "name": "parallel_tuple_cost",
+      "setting": "0.1"
+    },
+    {
+      "name": "random_page_cost",
+      "setting": "4"
+    },
+    {
+      "name": "seq_page_cost",
+      "setting": "1"
+    },
+    {
+      "name": "shared_buffers",
+      "setting": "16384"
+    },
+    {
+      "name": "superuser_reserved_connections",
+      "setting": "3"
+    },
+    {
+      "name": "TimeZone",
+      "setting": "Asia/Shanghai"
+    },
+    {
+      "name": "work_mem",
+      "setting": "4096"
+    }
+  ],
+  "counts": {
+    "import_batches": 1,
+    "raw_games": 71429,
+    "games": 71429,
+    "game_steam_review_stats": 71429,
+    "companies": 58809,
+    "game_companies": 151144,
+    "genres": 33,
+    "game_genres": 206608,
+    "categories": 42,
+    "game_categories": 292531,
+    "platforms": 3,
+    "game_platforms": 95304,
+    "game_additional_content": 23935
+  },
+  "isolation": "new private cluster; private Unix socket only; no copied accounts; source database unchanged"
+}
