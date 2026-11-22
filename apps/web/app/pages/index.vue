@@ -25,12 +25,14 @@ async function changePage(page: number) { await navigateTo({ path: '/', query: {
   </section>
   <AsyncPanel :pending="filtersPending" :error="filtersError" @retry="refreshFilters()">
     <form v-if="filters" class="search-panel panel" @submit.prevent="search">
-      <label class="search-field">搜索游戏<input v-model="fields.search" type="search" placeholder="输入至少 2 个字符" minlength="2" maxlength="100"></label>
-      <label>类型<select v-model="fields.genre"><option value="">全部类型</option><option v-for="genre in filters.genres" :key="genre.id" :value="String(genre.id)">{{ genre.name }}</option></select></label>
-      <label>平台<select v-model="fields.platform"><option value="">全部平台</option><option v-for="platform in filters.platforms" :key="platform.id" :value="String(platform.id)">{{ platform.name }}</option></select></label>
-      <label>免费状态<select v-model="fields.free"><option value="">全部状态</option><option value="true">免费</option><option value="false">非免费</option></select></label>
-      <label>排序<select v-model="fields.sort"><option value="reviews">评价数量</option><option value="name">游戏名称</option><option value="release">发行日期</option></select></label>
-      <div class="search-actions"><button class="button">搜索</button><NuxtLink class="text-button" to="/">重置</NuxtLink></div>
+      <label class="search-field">搜索游戏
+        <span class="input-control"><AppIcon name="search" :size="16" /><input v-model="fields.search" type="search" placeholder="输入至少 2 个字符" minlength="2" maxlength="100"></span>
+      </label>
+      <label>类型<span class="select-control"><select v-model="fields.genre"><option value="">全部类型</option><option v-for="genre in filters.genres" :key="genre.id" :value="String(genre.id)">{{ genre.name }}</option></select><AppIcon name="chevron-down" :size="15" /></span></label>
+      <label>平台<span class="select-control"><select v-model="fields.platform"><option value="">全部平台</option><option v-for="platform in filters.platforms" :key="platform.id" :value="String(platform.id)">{{ platform.name }}</option></select><AppIcon name="chevron-down" :size="15" /></span></label>
+      <label>免费状态<span class="select-control"><select v-model="fields.free"><option value="">全部状态</option><option value="true">免费</option><option value="false">非免费</option></select><AppIcon name="chevron-down" :size="15" /></span></label>
+      <label>排序<span class="select-control"><select v-model="fields.sort"><option value="reviews">评价数量</option><option value="name">游戏名称</option><option value="release">发行日期</option></select><AppIcon name="chevron-down" :size="15" /></span></label>
+      <div class="search-actions"><button class="button"><AppIcon name="search" :size="15" />搜索</button><NuxtLink class="text-button" to="/"><AppIcon name="reset" :size="15" />重置</NuxtLink></div>
     </form>
   </AsyncPanel>
   <section class="catalogue">
@@ -38,12 +40,7 @@ async function changePage(page: number) { await navigateTo({ path: '/', query: {
     <AsyncPanel :pending="pending" :error="error" @retry="refresh()">
       <template v-if="games">
         <div v-if="games.items.length" class="game-grid">
-          <NuxtLink v-for="game in games.items" :key="game.steamAppid" :to="`/games/${game.steamAppid}`" class="game-card panel">
-            <div class="game-card-top"><span class="game-letter" :style="{ '--game-hue': game.steamAppid % 360 }" aria-hidden="true">{{ game.name.slice(0, 1).toUpperCase() }}</span><span class="tag">{{ game.isFree ? '免费' : '非免费' }}</span></div>
-            <h3>{{ game.name }}</h3><p class="muted">App {{ game.steamAppid }} · {{ game.isReleased ? game.releaseDate : '未发行' }}</p>
-            <div class="game-stats"><span><strong>{{ formatCount(game.totalReviews) }}</strong> Steam 评价</span><span><strong>{{ game.positivePercentage }}%</strong> 好评比例</span></div>
-            <div class="game-card-bottom"><span>初始价 ${{ game.sourceInitialPriceUsd }}</span><span>查看讨论 →</span></div>
-          </NuxtLink>
+          <GameCard v-for="game in games.items" :key="game.steamAppid" :game="game" />
         </div>
         <div v-else class="empty-state">暂无匹配游戏</div>
         <PageNav :page="games.page" :limit="games.limit" :total="games.total" @change="changePage" />

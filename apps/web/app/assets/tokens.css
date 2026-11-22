@@ -1,0 +1,23 @@
+:root {
+  color-scheme: dark;
+  --bg: #101216;
+  --panel: #181b21;
+  --panel-raised: #1e222a;
+  --input: #12151a;
+  --border: #2a2f39;
+  --border-strong: #48556e;
+  --text: #e8ebf1;
+  --muted: #a0a7b5;
+  --accent: #a0b5eb;
+  --accent-soft: #222c42;
+  --button-text: #141d32;
+  --danger: #e9a6ae;
+  --radius: 8px;
+  --page-width: 1440px;
+  --page-gutter: 32px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+@media (max-width: 600px) {
+  :root { --page-gutter: 18px; }
+}

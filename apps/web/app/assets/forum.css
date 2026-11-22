@@ -1,0 +1,26 @@
+.discussion-section, .replies-section { margin-top: 30px; }
+.thread-list { overflow: hidden; }
+.thread-row { padding: 17px 22px; display: flex; justify-content: space-between; gap: 18px; align-items: center; color: var(--text); }
+.thread-row + .thread-row { border-top: 1px solid var(--border); }
+.thread-row:hover { background: var(--panel-raised); }
+.thread-row h3 { font-size: 14px; overflow-wrap: anywhere; margin-bottom: 5px; }
+.thread-row p { font-size: 11px; margin: 0; }
+.reply-count { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.thread-detail { padding: 26px; max-width: 1000px; margin-inline: auto; }
+.thread-detail h1 { font-size: clamp(23px, 3vw, 30px); margin-bottom: 16px; }
+.content-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 20px; color: var(--muted); font-size: 12px; }
+.content-meta strong { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 500; }
+.plain-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; }
+.thread-detail .plain-text { padding-top: 20px; border-top: 1px solid var(--border); }
+.content-actions { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 15px; }
+.reply-list { display: flex; flex-direction: column; gap: 12px; }
+.reply-card { padding: 20px; }
+.reply-card .content-meta { margin-bottom: 12px; }
+.reply-editor { padding: 24px; margin-top: 26px; }
+.replies-section, .reply-editor { max-width: 1000px; margin-inline: auto; }
+
+@media (max-width: 600px) {
+  .thread-detail, .reply-editor, .reply-card { padding: 20px; }
+  .thread-row { padding: 16px; }
+  .content-meta { gap: 10px; }
+}

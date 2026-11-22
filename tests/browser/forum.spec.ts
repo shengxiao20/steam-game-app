@@ -1,8 +1,19 @@
 import { test, expect } from '@playwright/test';
 import pg from 'pg';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
 const password = 'a-strong-browser-password';
 const origin = 'http://localhost:3100';
+
+test('interface source has no emoji or text-based icon glyphs', async () => {
+  const root = resolve(__dirname, '../../apps/web/app');
+  const files = await readdir(root, { recursive: true });
+  const forbidden = /[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u20E3\u2190\u2192\u2197\u2198\u2713\u2714\u2715\u2716]/u;
+  for (const file of files.filter(path => /\.(vue|ts|css)$/.test(path))) {
+    expect(await readFile(join(root, file), 'utf8'), file).not.toMatch(forbidden);
+  }
+});
 
 test('guests can browse, search, paginate and use the mobile layout', async ({ page }, info) => {
   const errors: string[] = [];
@@ -24,6 +35,8 @@ test('guests can browse, search, paginate and use the mobile layout', async ({ p
   await expect(page.getByRole('link', { name: '登录后发帖' })).toBeVisible();
   await expect(page.locator('.source-panel .field-help')).toHaveText('Steam 数据集中的评价与初始价格。');
   await expect(page.locator('.site-footer')).toHaveCount(0);
+  await expect(page.locator('.back-link svg.app-icon')).toHaveAttribute('aria-hidden', 'true');
+  await page.screenshot({ path: info.outputPath('game-detail-desktop.png'), fullPage: true });
   await page.goto('/games/999999');
   await expect(page.getByRole('alert')).toContainText('游戏不存在');
   // Use a controlled 24-item response to check full rows without changing database fixtures.
@@ -32,6 +45,7 @@ test('guests can browse, search, paginate and use the mobile layout', async ({ p
   const sample = (await sampleResponse.json()).items[0];
   const items = Array.from({ length: 24 }, (_, index) => ({ ...sample,
     steamAppid: 50000 + index, name: `Grid game ${index + 1}` }));
+  items[0].name = 'A long game title with an extended definitive edition and expansion collection';
   await page.route('**/api/games?*', async route => {
     expect(new URL(route.request().url()).searchParams.get('limit')).toBe('24');
     await route.fulfill({ json: { items, total: 24, page: 1, limit: 24 } });
@@ -40,18 +54,31 @@ test('guests can browse, search, paginate and use the mobile layout', async ({ p
   await page.getByLabel('排序').selectOption('name');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(page.locator('.game-card')).toHaveCount(24);
-  expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(3);
-  const desktopRow = await page.locator('.game-card').evaluateAll(cards => cards.slice(-3).map(card => card.getBoundingClientRect().top));
+  expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(4);
+  const desktopRow = await page.locator('.game-card').evaluateAll(cards => cards.slice(-4).map(card => card.getBoundingClientRect().top));
   expect(new Set(desktopRow).size).toBe(1);
+  expect(await page.locator('.game-card').first().evaluate(element => element.getBoundingClientRect().height)).toBeLessThan(240);
+  await expect(page.locator('.game-letter')).toHaveCount(0);
+  await expect(page.locator('.game-card h3').first()).toHaveAttribute('title', items[0].name);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByLabel('搜索游戏').focus();
+  expect(await page.getByLabel('搜索游戏').evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
   await page.screenshot({ path: info.outputPath('catalogue-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(3);
+  const mediumRow = await page.locator('.game-card').evaluateAll(cards => cards.slice(-3).map(card => card.getBoundingClientRect().top));
+  expect(new Set(mediumRow).size).toBe(1);
   await page.setViewportSize({ width: 800, height: 900 });
   expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
   const tabletRow = await page.locator('.game-card').evaluateAll(cards => cards.slice(-2).map(card => card.getBoundingClientRect().top));
   expect(new Set(tabletRow).size).toBe(1);
+  await page.screenshot({ path: info.outputPath('catalogue-tablet.png'), fullPage: true });
   await page.unroute('**/api/games?*');
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   await expect(page.locator('.game-card')).toHaveCount(3);
+  expect(await page.locator('.game-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(1);
+  expect(await page.locator('.app-icon').evaluateAll(icons => icons.every(icon => icon.tagName.toLowerCase() === 'svg' && icon.getAttribute('aria-hidden') === 'true'))).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('mobile-home.png'), fullPage: true });
   expect(errors).toEqual([]);
@@ -63,7 +90,11 @@ test('registration, SSR cookies, plaintext posts, replies, editing, deletion and
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (/hydration/i.test(message.text())) hydrationWarnings.push(message.text()); });
   page.on('dialog', async dialog => { expect(dialog.type()).toBe('confirm'); await dialog.accept(); });
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/register');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('register-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel('用户名').fill('browser_user');
   await page.getByLabel('密码').fill(password);
   await page.getByRole('button', { name: '创建账号' }).click();
@@ -82,6 +113,10 @@ test('registration, SSR cookies, plaintext posts, replies, editing, deletion and
   await expect(page.locator('.account-name')).toContainText('browser_user');
   await expect(page.locator('.thread-detail .plain-text')).toContainText('<script>');
   expect(await page.evaluate(() => (window as Window & { __forumXss?: boolean }).__forumXss)).toBeUndefined();
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('thread-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: '编辑主题' }).click();
   await page.locator('.thread-detail').getByLabel('主题标题').fill('Edited browser discussion');
   await page.locator('.thread-detail').getByRole('button', { name: '保存主题' }).click();
@@ -135,6 +170,10 @@ test('administrator moderation and trusted client IP controls work', async ({ pa
   page.on('dialog', async dialog => { await dialog.accept(); });
   await page.goto(`/threads/${thread.id}`);
   await expect(page.locator('.account-name')).toContainText('管理员');
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.locator('.account-name .tag')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: '隐藏回复' }).click();
   await expect(page.locator('.reply-card')).toHaveCount(0);
   await page.getByRole('button', { name: '隐藏主题' }).click();

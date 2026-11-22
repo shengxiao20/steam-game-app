@@ -25,13 +25,16 @@ async function hide() {
 
 <template>
   <article class="reply-card panel">
-    <header class="content-meta"><strong>{{ reply.author.username }}</strong><time :datetime="reply.createdAt">{{ formatTime(reply.createdAt) }} UTC</time></header>
+    <header class="content-meta"><strong><AppIcon name="user" :size="15" />{{ reply.author.username }}</strong><time :datetime="reply.createdAt">{{ formatTime(reply.createdAt) }} UTC</time></header>
     <ContentForm v-if="editing" mode="reply" initial-title="" :initial-body="reply.body" :pending="pending" submit-label="保存回复" @submit="save" />
     <p v-else class="plain-text">{{ reply.body }}</p>
     <p v-if="message" class="alert" role="alert">{{ message }}</p>
     <div class="content-actions">
-      <template v-if="user?.id === reply.author.id"><button class="text-button" :disabled="pending" @click="editing = !editing">{{ editing ? '取消编辑' : '编辑回复' }}</button><button class="text-button danger" :disabled="pending" @click="remove">删除回复</button></template>
-      <button v-if="user?.role === 'admin'" class="text-button danger" :disabled="pending" @click="hide">隐藏回复</button>
+      <template v-if="user?.id === reply.author.id">
+        <button class="text-button" :disabled="pending" @click="editing = !editing"><AppIcon :name="editing ? 'close' : 'edit'" :size="15" />{{ editing ? '取消编辑' : '编辑回复' }}</button>
+        <button class="text-button danger" :disabled="pending" @click="remove"><AppIcon name="trash" :size="15" />删除回复</button>
+      </template>
+      <button v-if="user?.role === 'admin'" class="text-button danger" :disabled="pending" @click="hide"><AppIcon name="eye-off" :size="15" />隐藏回复</button>
     </div>
   </article>
 </template>
