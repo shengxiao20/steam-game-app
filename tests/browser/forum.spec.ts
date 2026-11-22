@@ -84,6 +84,51 @@ test('guests can browse, search, paginate and use the mobile layout', async ({ p
   expect(errors).toEqual([]);
 });
 
+test('page jump supports Enter, button, validation and route synchronization', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/?limit=1&search=te&sort=name');
+  const input = page.getByRole('textbox', { name: '页码', exact: true });
+  await expect(input).toHaveValue('1');
+  await input.fill('3');
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Unreleased Test' })).toBeVisible();
+  const lastPage = new URL(page.url());
+  expect(lastPage.searchParams.get('page')).toBe('3');
+  expect(lastPage.searchParams.get('limit')).toBe('1');
+  expect(lastPage.searchParams.get('search')).toBe('te');
+  expect(lastPage.searchParams.get('sort')).toBe('name');
+  await expect(page.getByRole('button', { name: '下一页' })).toBeDisabled();
+  await input.fill('2');
+  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Literal 100%_game' })).toBeVisible();
+  await expect(input).toHaveValue('2');
+  await page.goBack();
+  await expect(input).toHaveValue('3');
+  await page.goForward();
+  await expect(input).toHaveValue('2');
+  const unchanged = page.url();
+  for (const value of ['0', '4', '1.5', '', 'abc', '1e2']) {
+    await input.fill(value);
+    await page.getByRole('button', { name: '跳转', exact: true }).click();
+    await expect(page.locator('.pagination-error')).toHaveText('请输入 1–3 的整数页码');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(page.url()).toBe(unchanged);
+  }
+  await input.fill('1');
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Counter-Strike 2' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '上一页' })).toBeDisabled();
+  await expect(page.locator('.pagination-error')).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await input.fill('3');
+  await page.getByRole('button', { name: '跳转', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Unreleased Test' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.pagination').screenshot({ path: info.outputPath('pagination-mobile.png') });
+  expect(errors).toEqual([]);
+});
+
 test('registration, SSR cookies, plaintext posts, replies, editing, deletion and login work', async ({ page }, info) => {
   const errors: string[] = [];
   const hydrationWarnings: string[] = [];
