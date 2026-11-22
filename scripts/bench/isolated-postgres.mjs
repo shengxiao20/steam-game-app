@@ -81,8 +81,8 @@ export async function createIsolatedPostgres(sourceUrl) {
     try {
       assert.equal((await destination.query('SELECT current_database() AS name')).rows[0].name, 'steam_forum_test');
       await destination.query('BEGIN');
-      const schema = await readFile(new URL('../../sql/schema.sql', import.meta.url), 'utf8');
-      const forum = await readFile(new URL('../../sql/001_forum.sql', import.meta.url), 'utf8');
+      const schema = await readFile(new URL('../../data/schema.sql', import.meta.url), 'utf8');
+      const forum = await readFile(new URL('../../data/001_forum.sql', import.meta.url), 'utf8');
       await destination.query(schema); await destination.query(forum);
       await destination.query('INSERT INTO steam_forum.schema_migrations(version,sha256) VALUES($1,$2)', ['001_forum', createHash('sha256').update(forum).digest('hex')]);
       await destination.query('COMMIT');

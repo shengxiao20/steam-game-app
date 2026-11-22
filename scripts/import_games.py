@@ -116,7 +116,7 @@ def _export(source_bytes: bytes, directory: Path, batch_id: str) -> dict:
 def _load_sql(directory: Path, batch_id: str, source: Path, checksum: str, report: dict) -> str:
     sql = [
         'SET standard_conforming_strings = on;\n',
-        (ROOT / 'sql/schema.sql').read_text(encoding='utf-8'),
+        (ROOT / 'data/schema.sql').read_text(encoding='utf-8'),
         '\nINSERT INTO steam_forum.import_batches '
         '(id, source_file, source_sha256, record_count, quality_report) VALUES '
         f'({_literal(batch_id)}, {_literal(source.name)}, {_literal(checksum)}, '

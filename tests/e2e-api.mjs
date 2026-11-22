@@ -8,8 +8,8 @@ const config = readConfig({ ...process.env, DATABASE_URL: testDatabaseUrl(), NOD
 const fixture = await createGameFixture();
 try {
   await fixture.client.query('BEGIN');
-  await fixture.client.query(await readFile(new URL('../sql/001_forum.sql', import.meta.url), 'utf8'));
-  await fixture.client.query(await readFile(new URL('../sql/002_game_indexes.sql', import.meta.url), 'utf8'));
+  await fixture.client.query(await readFile(new URL('../data/001_forum.sql', import.meta.url), 'utf8'));
+  await fixture.client.query(await readFile(new URL('../data/002_game_indexes.sql', import.meta.url), 'utf8'));
   await fixture.client.query('COMMIT');
 } catch (error) {
   await fixture.client.query('ROLLBACK');
