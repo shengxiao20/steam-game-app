@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import pg from 'pg';
 import { createGameFixture, testDatabaseUrl } from './database-fixture.mjs';
 import { createApp } from '../apps/api/dist/app.js';
 import { readConfig } from '../apps/api/dist/config.js';
@@ -321,10 +322,10 @@ test('replacement protects forum references, rolls back failures, preserves acco
   const database = new URL(testDatabaseUrl());
   const env = { ...process.env, PGHOST: database.hostname, PGPORT: database.port,
     PGUSER: decodeURIComponent(database.username), PGPASSWORD: decodeURIComponent(database.password) };
-  const snapshot = async () => {
+  const snapshot = async (db = client) => {
     const result = {};
     for (const table of ['users', 'sessions', 'threads', 'replies']) {
-      result[table] = (await client.query(`SELECT to_jsonb(t) AS row FROM steam_forum.${table} t ORDER BY to_jsonb(t)::text`)).rows;
+      result[table] = (await db.query(`SELECT to_jsonb(t) AS row FROM steam_forum.${table} t ORDER BY to_jsonb(t)::text`)).rows;
     }
     return result;
   };
@@ -345,6 +346,20 @@ test('replacement protects forum references, rolls back failures, preserves acco
     assert.equal((await request('/games/730')).data.name, 'Counter-Strike 2');
     assert.deepEqual(await snapshot(), original);
     await replace('success.dump');
+    await client.query('CREATE DATABASE steam_forum_test_restore');
+    const restoreUrl = new URL(testDatabaseUrl());
+    restoreUrl.pathname = '/steam_forum_test_restore';
+    const restored = new pg.Client({ connectionString: restoreUrl.toString() });
+    try {
+      await restored.connect();
+      await run('pg_restore', ['--exit-on-error', '--single-transaction', '--dbname', 'steam_forum_test_restore', join(directory, 'success.dump')], { env });
+      assert.deepEqual(await snapshot(restored), original);
+      assert.equal((await restored.query('SELECT count(*)::int AS count FROM steam_forum.games')).rows[0].count, 3);
+      assert.deepEqual((await restored.query("SELECT steam_appid FROM steam_forum.games WHERE name ILIKE 'Counter%' ORDER BY steam_appid")).rows, [{ steam_appid: 730 }]);
+    } finally {
+      await restored.end();
+      await client.query('DROP DATABASE steam_forum_test_restore');
+    }
     assert.deepEqual(await snapshot(), original);
     assert.equal((await request('/games')).data.total, 2);
     assert.equal((await request('/games/1001')).status, 404);
