@@ -24,7 +24,9 @@ export interface Game {
   totalReviews: number;
   positivePercentage: string | null;
 }
+export interface SourceReview { text: string | null; sourceFile: string }
 export interface GameDetail extends Game {
+  sourceReview: SourceReview | null;
   achievementCount: number | null;
   metacriticScore: number | null;
   dlcCount: number | null;

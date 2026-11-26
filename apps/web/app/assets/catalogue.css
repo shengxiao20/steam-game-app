@@ -62,6 +62,8 @@
 .game-heading .eyebrow { margin-bottom: 8px; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 18px; }
 .detail-panel { padding: 24px; }
+.source-review-panel { margin-top: 18px; }
+.source-review-panel .source-review-text { margin-block: 18px; }
 .attributes { margin: 0; }
 .attributes > div { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 12px; margin-top: 16px; }
 dt { color: var(--muted); font-size: 12px; }

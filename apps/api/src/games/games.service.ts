@@ -61,7 +61,10 @@ export class GamesService {
       ARRAY(SELECT d.name FROM steam_forum.game_genres x JOIN steam_forum.genres d ON d.id=x.genre_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS genres,
       ARRAY(SELECT d.name FROM steam_forum.game_categories x JOIN steam_forum.categories d ON d.id=x.category_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS categories,
       ARRAY(SELECT d.name FROM steam_forum.game_platforms x JOIN steam_forum.platforms d ON d.id=x.platform_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS platforms,
-      ARRAY(SELECT json_build_object('name', d.name, 'votes', x.vote_count) FROM steam_forum.game_tags x JOIN steam_forum.tags d ON d.id=x.tag_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS tags
+      ARRAY(SELECT json_build_object('name', d.name, 'votes', x.vote_count) FROM steam_forum.game_tags x JOIN steam_forum.tags d ON d.id=x.tag_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS tags,
+      (SELECT json_build_object('text', r.review_text, 'sourceFile', b.source_file)
+        FROM steam_forum.game_source_reviews r JOIN steam_forum.import_batches b ON b.id=r.import_batch_id
+        WHERE r.steam_appid=g.steam_appid ORDER BY b.imported_at DESC, b.id DESC LIMIT 1) AS "sourceReview"
       FROM steam_forum.games g JOIN steam_forum.game_steam_review_stats s ON s.steam_appid=g.steam_appid
       WHERE g.steam_appid=$1`, [appid]);
     if (!rows[0]) throw new NotFoundException('游戏不存在');

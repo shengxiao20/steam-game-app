@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -53,6 +53,10 @@ before(async () => {
   try {
     await client.query(await readFile(new URL('../data/003_dataset.sql', import.meta.url), 'utf8'));
     await client.query('COMMIT');
+    await client.query('BEGIN');
+    await assert.rejects(client.query(`${await readFile(new URL('../data/004_source_reviews.sql', import.meta.url), 'utf8')}\nSELECT 1 / 0;`), { code: '22012' });
+    await client.query('ROLLBACK');
+    await client.query(await readFile(new URL('../data/004_source_reviews.sql', import.meta.url), 'utf8'));
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   app = await createApp(config);
   await app.listen(0, '127.0.0.1');
@@ -381,5 +385,62 @@ test('replacement protects forum references, rolls back failures, preserves acco
     assert.equal(raw.price, '');
     await assert.rejects(replace('success.dump'));
     assert.equal((await request('/games')).data.total, 2);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('source review imports preserve existing data, reject orphan games, roll back changes and serve plain text', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'steam-reviews-test-'));
+  const run = promisify(execFile);
+  const database = new URL(testDatabaseUrl());
+  const env = { ...process.env, PGHOST: database.hostname, PGPORT: database.port,
+    PGUSER: decodeURIComponent(database.username), PGPASSWORD: decodeURIComponent(database.password) };
+  const source = join(directory, 'reviews.csv');
+  const load = backup => run('python3', ['-m', 'scripts.import_reviews', '--database', 'steam_forum_test',
+    '--csv', source, '--backup', join(directory, backup)], { env });
+  const write = rows => writeFile(source, [['app_id', 'name', 'reviews'], ...rows]
+    .map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n') + '\r\n');
+  const snapshot = async () => {
+    const result = {};
+    for (const table of ['games', 'game_steam_review_stats', 'users', 'sessions', 'threads', 'replies', 'import_batches', 'game_source_reviews']) {
+      result[table] = (await client.query(`SELECT to_jsonb(t) AS row FROM steam_forum.${table} t ORDER BY to_jsonb(t)::text`)).rows;
+    }
+    return result;
+  };
+  const original = await snapshot();
+  assert.equal((await request('/games/730')).data.sourceReview, null);
+  const html = 'First<br>Second &amp; &lt;img src=x onerror=window.__sourceXss=true&gt;<script>window.__sourceXss=true</script>';
+  try {
+    await write([['9999999', 'Missing game', 'Text']]);
+    await assert.rejects(load('orphan.dump'));
+    assert.deepEqual(await snapshot(), original);
+    await write([['730', 'Counter-Strike 2', html], ['1000', '', '[]']]);
+    await client.query(`CREATE FUNCTION steam_forum.change_game_during_review_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      UPDATE steam_forum.games SET achievement_count=coalesce(achievement_count,0)+1 WHERE steam_appid=NEW.steam_appid;
+      RETURN NEW; END $$;
+      CREATE TRIGGER change_game_during_review_import AFTER INSERT ON steam_forum.game_source_reviews FOR EACH ROW EXECUTE FUNCTION steam_forum.change_game_during_review_import();`);
+    try { await assert.rejects(load('rollback.dump')); }
+    finally { await client.query('DROP TRIGGER change_game_during_review_import ON steam_forum.game_source_reviews; DROP FUNCTION steam_forum.change_game_during_review_import();'); }
+    assert.deepEqual(await snapshot(), original);
+    await load('success.dump');
+    const actual = await snapshot();
+    for (const table of ['games', 'game_steam_review_stats', 'users', 'sessions', 'threads', 'replies']) {
+      assert.deepEqual(actual[table], original[table], table);
+    }
+    assert.equal(actual.import_batches.length, original.import_batches.length + 1);
+    assert.equal(actual.game_source_reviews.length, 2);
+    const populated = await request('/games/730');
+    assert.equal(populated.status, 200);
+    assert.deepEqual(populated.data.sourceReview, { text: 'First\nSecond & <img src=x onerror=window.__sourceXss=true>', sourceFile: 'reviews.csv' });
+    assert.deepEqual((await request('/games/1000')).data.sourceReview, { text: null, sourceFile: 'reviews.csv' });
+    const raw = (await client.query('SELECT source_data FROM steam_forum.game_source_reviews WHERE steam_appid=730')).rows[0].source_data;
+    assert.deepEqual(raw, { app_id: '730', name: 'Counter-Strike 2', reviews: html });
+    await assert.rejects(load('duplicate.dump'));
+    assert.deepEqual(await snapshot(), actual);
+    await write([['730', 'Counter-Strike 2', 'Updated excerpt']]);
+    await load('next-batch.dump');
+    assert.deepEqual((await request('/games/730')).data.sourceReview, { text: 'Updated excerpt', sourceFile: 'reviews.csv' });
+    assert.deepEqual((await request('/games/1000')).data.sourceReview, { text: null, sourceFile: 'reviews.csv' });
+    assert.equal((await client.query('SELECT count(*)::integer AS count FROM steam_forum.game_source_reviews')).rows[0].count, 3);
+    assert.equal((await client.query("SELECT count(*)::integer AS count FROM steam_forum.game_source_reviews WHERE source_data->>'reviews'=$1", [html])).rows[0].count, 1);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -11,6 +11,7 @@ try {
   await fixture.client.query(await readFile(new URL('../data/001_forum.sql', import.meta.url), 'utf8'));
   await fixture.client.query(await readFile(new URL('../data/002_game_indexes.sql', import.meta.url), 'utf8'));
   await fixture.client.query(await readFile(new URL('../data/003_dataset.sql', import.meta.url), 'utf8'));
+  await fixture.client.query(await readFile(new URL('../data/004_source_reviews.sql', import.meta.url), 'utf8'));
   await fixture.client.query('COMMIT');
 } catch (error) {
   await fixture.client.query('ROLLBACK');
