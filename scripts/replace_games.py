@@ -156,9 +156,10 @@ def _load_sql(directory: Path, batch_id: str, source: Path, checksum: str, repor
                "RAISE EXCEPTION 'Forum records changed during replacement'; "
                'END IF; END $forum$;\n')
     if migrate:
-        cleanup = (ROOT / 'data/005_schema_cleanup.sql').read_text(encoding='utf-8')
-        sql.extend([cleanup, '\nINSERT INTO steam_forum.schema_migrations(version, sha256) VALUES '
-                    f"('005_schema_cleanup', {_literal(hashlib.sha256(cleanup.encode('utf-8')).hexdigest())});\n"])
+        for version in ('005_schema_cleanup', '006_restore_review_score_description'):
+            migration = (ROOT / f'data/{version}.sql').read_text(encoding='utf-8')
+            sql.extend([migration, '\nINSERT INTO steam_forum.schema_migrations(version, sha256) VALUES '
+                        f'({_literal(version)}, {_literal(hashlib.sha256(migration.encode("utf-8")).hexdigest())});\n'])
     for table in sorted(report['table_counts']):
         sql.append(f'ANALYZE steam_forum.{table};\n')
     return ''.join(sql)
@@ -169,7 +170,7 @@ def main() -> None:
     parser.add_argument('--database', required=True)
     parser.add_argument('--csv', required=True, type=Path)
     parser.add_argument('--backup', required=True, type=Path, help='New PostgreSQL custom-archive path; existing files are refused')
-    parser.add_argument('--migrate', action='store_true', help='Apply 003_dataset and 005_schema_cleanup during this replacement; existing migrations are errors')
+    parser.add_argument('--migrate', action='store_true', help='Apply 003_dataset, 005_schema_cleanup and 006_restore_review_score_description during this replacement; existing migrations are errors')
     args = parser.parse_args()
     if not args.database or any(character not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for character in args.database):
         raise ValueError('--database must be a plain database name')
