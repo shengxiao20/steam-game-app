@@ -204,6 +204,23 @@ test('genre filters require every selected type and preserve pagination', async 
   assert.equal((await request('/games?genre=1&genre=999999')).data.total, 0);
 });
 
+test('genre filters group translated aliases and match any source ID in the group', async () => {
+  const [alias] = (await client.query("SELECT id::integer FROM steam_forum.genres WHERE name='Stratégie'")).rows;
+  await client.query('INSERT INTO steam_forum.game_genres(steam_appid,genre_id) VALUES (1000,$1)', [alias.id]);
+  try {
+    const filters = (await request('/games/filters')).data;
+    const strategy = filters.genres.filter(genre => genre.name === '策略');
+    assert.deepEqual(strategy, [{ id: 3, name: '策略', ids: [3, 6, 7] }]);
+    const selected = await request(`/games?genre=${alias.id}`);
+    assert.equal(selected.status, 200);
+    assert.deepEqual(selected.data.items.map(game => game.steamAppid), [1000, 1001]);
+    const combined = await request('/games?genre=3&genre=2');
+    assert.deepEqual(combined.data.items.map(game => game.steamAppid), [1000]);
+  } finally {
+    await client.query('DELETE FROM steam_forum.game_genres WHERE steam_appid=1000 AND genre_id=$1', [alias.id]);
+  }
+});
+
 test('genre validation rejects invalid single values and array members', async () => {
   for (const value of ['', '0', '-1', '1.5', '2147483648', 'invalid', '1,2']) {
     for (const query of [`genre=${value}`, `genre=1&genre=${value}`]) {
@@ -256,7 +273,7 @@ test('details preserve source prices and zero values; missing games return 404',
   assert.equal(game.data.releaseDate, null);
   assert.deepEqual(game.data.developers, []);
   assert.equal((await request('/games/730')).data.platforms[0], 'windows');
-  assert.equal((await request('/games/filters')).data.genres[0].name, 'Action');
+  assert.equal((await request('/games/filters')).data.genres.find(genre => genre.id === 1).name, '动作');
   assert.equal((await request('/games/999999')).status, 404);
   assert.equal((await request('/games/999999/threads')).status, 404);
 });
@@ -492,8 +509,8 @@ test('replacement protects forum references, rolls back failures, preserves acco
     assert.deepEqual((await request('/games/730')).data.tags, [{ name: 'Action', votes: 3 }, { name: 'FPS', votes: 12 }]);
     assert.equal((await request('/games?free=true')).data.total, 1);
     assert.equal((await request('/games?free=false')).data.total, 0);
-    const action = (await request('/games/filters')).data.genres.find(genre => genre.name === 'Action').id;
-    const adventure = (await request('/games/filters')).data.genres.find(genre => genre.name === 'Adventure').id;
+    const action = (await request('/games/filters')).data.genres.find(genre => genre.name === '动作').id;
+    const adventure = (await request('/games/filters')).data.genres.find(genre => genre.name === '冒险').id;
     assert.equal((await request(`/games?genre=${action}&genre=${adventure}`)).data.total, 1);
     const raw = (await client.query("SELECT source_data FROM steam_forum.raw_games WHERE source_data->>'app_id'='1000' ORDER BY record_number DESC LIMIT 1")).rows[0].source_data;
     assert.equal(raw.name, '');
