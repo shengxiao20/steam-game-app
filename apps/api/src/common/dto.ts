@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 export class PaginationDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(1000000)
@@ -14,8 +14,10 @@ export class AppIdDto {
 export class GameQueryDto extends PaginationDto {
   @ValidateIf((_, value) => value !== undefined) @IsString() @Length(2, 100)
   search?: string;
-  @ValidateIf((_, value) => value !== undefined) @Type(() => Number) @IsInt() @Min(1) @Max(2147483647)
-  genre?: number;
+  @ValidateIf((_, value) => value !== undefined) @Type(() => Number)
+  @Transform(({ value }) => Array.isArray(value) ? value : [value])
+  @IsArray() @ArrayNotEmpty() @IsInt({ each: true }) @Min(1, { each: true }) @Max(2147483647, { each: true })
+  genre?: number[];
   @ValidateIf((_, value) => value !== undefined) @Type(() => Number) @IsInt() @Min(1) @Max(2147483647)
   platform?: number;
   @ValidateIf((_, value) => value !== undefined)
