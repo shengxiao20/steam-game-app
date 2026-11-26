@@ -11,7 +11,7 @@ from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 
-from .import_games import RELATIONS, REVIEW_COLUMNS, ROOT, _copy_command, _literal
+from .import_games import RELATIONS, ROOT, _copy_command, _literal
 from .replacement_dataset import read_records
 from .import_support import _backup_database, _checksum
 
@@ -19,6 +19,10 @@ GAME_COLUMNS = (
     'steam_appid', 'name', 'is_released', 'release_date', 'achievement_count', 'is_free',
     'source_price', 'metacritic_score', 'import_batch_id', 'source_price_currency',
     'price_status', 'dlc_count', 'steam_store_available',
+)
+REVIEW_COLUMNS = (
+    'steam_appid', 'total_reviews', 'positive_reviews', 'negative_reviews',
+    'positive_percentage', 'import_batch_id',
 )
 EXPORT_COLUMNS = {
     'raw_games': ('import_batch_id', 'record_number', 'source_data'),
@@ -30,7 +34,7 @@ EXPORT_COLUMNS = {
 STAGE_TYPES = {
     'raw_games': 'import_batch_id uuid, record_number integer, source_data jsonb',
     'games': 'steam_appid integer, name text, is_released boolean, release_date date, achievement_count integer, is_free boolean, source_price numeric(10,2), metacritic_score smallint, import_batch_id uuid, source_price_currency text, price_status text, dlc_count integer, steam_store_available boolean',
-    'game_steam_review_stats': 'steam_appid integer, total_reviews integer, positive_reviews integer, negative_reviews integer, review_score_code smallint, review_score_description text, positive_percentage numeric(5,2), import_batch_id uuid',
+    'game_steam_review_stats': 'steam_appid integer, total_reviews integer, positive_reviews integer, negative_reviews integer, positive_percentage numeric(5,2), import_batch_id uuid',
     **{table: 'steam_appid integer, name text' + (', role text' if dictionary == 'companies' else '') for dictionary, table, _, _ in RELATIONS},
     'game_tags': 'steam_appid integer, name text, vote_count integer',
 }
@@ -70,7 +74,6 @@ def _export(source: Path, directory: Path, batch_id: str) -> dict:
                 dictionaries['tags'].add(name)
                 append('game_tags', (game.appid, name, votes))
     counts.update({dictionary: len(names) for dictionary, names in dictionaries.items()})
-    counts['game_additional_content'] = 0
     return {
         'table_counts': dict(counts), 'missing_source_values': dict(missing),
         'price_policy': 'Preserve source price and price_status. Currency is unknown.',
@@ -96,7 +99,9 @@ def _load_sql(directory: Path, batch_id: str, source: Path, checksum: str, repor
     sql.append('LOCK TABLE steam_forum.users, steam_forum.sessions, steam_forum.threads, steam_forum.replies, '
                'steam_forum.games, steam_forum.game_steam_review_stats, steam_forum.game_companies, '
                'steam_forum.game_genres, steam_forum.game_categories, steam_forum.game_platforms, '
-               'steam_forum.game_tags, steam_forum.game_additional_content IN EXCLUSIVE MODE;\n')
+               'steam_forum.game_tags IN EXCLUSIVE MODE;\n')
+    if migrate:
+        sql.append('LOCK TABLE steam_forum.game_additional_content IN EXCLUSIVE MODE;\n')
     sql.append('DO $references$ BEGIN\n'
                'IF EXISTS (SELECT 1 FROM steam_forum.threads t WHERE NOT EXISTS '
                '(SELECT 1 FROM new_games n WHERE n.steam_appid=t.steam_appid)) THEN\n'
@@ -110,7 +115,10 @@ def _load_sql(directory: Path, batch_id: str, source: Path, checksum: str, repor
     sql.append('INSERT INTO steam_forum.import_batches(id, source_file, source_sha256, record_count, quality_report) VALUES '
                f'({_literal(batch_id)}, {_literal(str(source))}, {_literal(checksum)}, '
                f'{report["table_counts"]["games"]}, {_literal(json.dumps(report, ensure_ascii=False))}::jsonb);\n')
-    for table in ('game_companies', 'game_genres', 'game_categories', 'game_platforms', 'game_tags', 'game_additional_content', 'game_steam_review_stats'):
+    if migrate:
+        # Legacy content remains in raw_games.source_data after 003_dataset.
+        sql.append('DELETE FROM steam_forum.game_additional_content;\n')
+    for table in ('game_companies', 'game_genres', 'game_categories', 'game_platforms', 'game_tags', 'game_steam_review_stats'):
         sql.append(f'DELETE FROM steam_forum.{table};\n')
     sql.append('DELETE FROM steam_forum.games g WHERE NOT EXISTS (SELECT 1 FROM new_games n WHERE n.steam_appid=g.steam_appid);\n')
     game_columns = ', '.join(GAME_COLUMNS)
@@ -147,6 +155,10 @@ def _load_sql(directory: Path, batch_id: str, source: Path, checksum: str, repor
                '(SELECT * FROM current_forum EXCEPT ALL SELECT * FROM saved_forum)) THEN '
                "RAISE EXCEPTION 'Forum records changed during replacement'; "
                'END IF; END $forum$;\n')
+    if migrate:
+        cleanup = (ROOT / 'data/005_schema_cleanup.sql').read_text(encoding='utf-8')
+        sql.extend([cleanup, '\nINSERT INTO steam_forum.schema_migrations(version, sha256) VALUES '
+                    f"('005_schema_cleanup', {_literal(hashlib.sha256(cleanup.encode('utf-8')).hexdigest())});\n"])
     for table in sorted(report['table_counts']):
         sql.append(f'ANALYZE steam_forum.{table};\n')
     return ''.join(sql)
@@ -157,7 +169,7 @@ def main() -> None:
     parser.add_argument('--database', required=True)
     parser.add_argument('--csv', required=True, type=Path)
     parser.add_argument('--backup', required=True, type=Path, help='New PostgreSQL custom-archive path; existing files are refused')
-    parser.add_argument('--migrate', action='store_true', help='Apply 003_dataset during this replacement; existing migration is an error')
+    parser.add_argument('--migrate', action='store_true', help='Apply 003_dataset and 005_schema_cleanup during this replacement; existing migrations are errors')
     args = parser.parse_args()
     if not args.database or any(character not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for character in args.database):
         raise ValueError('--database must be a plain database name')
