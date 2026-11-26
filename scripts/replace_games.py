@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .import_games import RELATIONS, REVIEW_COLUMNS, ROOT, _copy_command, _literal
 from .replacement_dataset import read_records
+from .import_support import _backup_database, _checksum
 
 GAME_COLUMNS = (
     'steam_appid', 'name', 'is_released', 'release_date', 'achievement_count', 'is_free',
@@ -33,14 +34,6 @@ STAGE_TYPES = {
     **{table: 'steam_appid integer, name text' + (', role text' if dictionary == 'companies' else '') for dictionary, table, _, _ in RELATIONS},
     'game_tags': 'steam_appid integer, name text, vote_count integer',
 }
-
-
-def _checksum(source: Path) -> str:
-    digest = hashlib.sha256()
-    with source.open('rb') as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _export(source: Path, directory: Path, batch_id: str) -> dict:
@@ -180,11 +173,7 @@ def main() -> None:
         if _checksum(source) != checksum:
             raise ValueError('Source CSV changed during validation')
         print(json.dumps({'database': args.database, 'source_sha256': checksum, **report}, ensure_ascii=False, indent=2), flush=True)
-        with backup.open('xb') as handle:
-            backup.chmod(0o600)
-            subprocess.run(['pg_dump', '-w', '--dbname', args.database, '--schema', 'steam_forum', '--extension', 'pg_trgm', '--format', 'custom'], stdout=handle, check=True)
-        subprocess.run(['pg_restore', '--list', str(backup)], stdout=subprocess.DEVNULL, check=True)
-        print(f'Backup created and archive inspected: {backup}', flush=True)
+        _backup_database(args.database, backup)
         script = directory / 'replace.sql'
         script.write_text(_load_sql(directory, batch_id, source, checksum, report, args.migrate), encoding='utf-8')
         subprocess.run(['psql', '-X', '-w', '--dbname', args.database, '-v', 'ON_ERROR_STOP=1', '--single-transaction', '--file', str(script)], check=True)

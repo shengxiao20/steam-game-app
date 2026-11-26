@@ -33,6 +33,7 @@ htmlcov/
 
 # Local source dataset and database backups
 /data/steam_games.csv
+/data/steam_games_reviews.csv
 /data/backups/
 
 # Generated benchmark results and database fingerprint
