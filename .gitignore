@@ -31,6 +31,10 @@ htmlcov/
 .coverage
 .coverage.*
 
+# Local source dataset and database backups
+/data/steam_games.csv
+/data/backups/
+
 # Generated benchmark results and database fingerprint
 /benchmarks/**/*.json
 /benchmarks/**/*.csv

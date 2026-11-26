@@ -5,7 +5,8 @@ import type { GameQueryDto } from '../common/dto';
 
 const GAME_FIELDS = `g.steam_appid AS "steamAppid", g.name, g.is_released AS "isReleased",
   to_char(g.release_date, 'YYYY-MM-DD') AS "releaseDate", g.is_free AS "isFree",
-  g.source_initial_price_usd AS "sourceInitialPriceUsd", s.total_reviews AS "totalReviews",
+  g.source_price AS "sourcePrice", g.source_price_currency AS "sourcePriceCurrency",
+  g.price_status AS "priceStatus", s.total_reviews AS "totalReviews",
   s.positive_percentage AS "positivePercentage"`;
 
 @Injectable()
@@ -52,6 +53,7 @@ export class GamesService {
   async detail(appid: number): Promise<GameDetail> {
     const rows = await this.db.query<GameDetail>(`SELECT ${GAME_FIELDS},
       g.achievement_count AS "achievementCount", g.metacritic_score AS "metacriticScore",
+      g.dlc_count AS "dlcCount", g.steam_store_available AS "steamStoreAvailable",
       s.positive_reviews AS "positiveReviews", s.negative_reviews AS "negativeReviews",
       s.review_score_description AS "reviewScoreDescription",
       ARRAY(SELECT c.name FROM steam_forum.game_companies x JOIN steam_forum.companies c ON c.id=x.company_id WHERE x.steam_appid=g.steam_appid AND x.role='developer' ORDER BY c.name) AS developers,
@@ -59,7 +61,7 @@ export class GamesService {
       ARRAY(SELECT d.name FROM steam_forum.game_genres x JOIN steam_forum.genres d ON d.id=x.genre_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS genres,
       ARRAY(SELECT d.name FROM steam_forum.game_categories x JOIN steam_forum.categories d ON d.id=x.category_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS categories,
       ARRAY(SELECT d.name FROM steam_forum.game_platforms x JOIN steam_forum.platforms d ON d.id=x.platform_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS platforms,
-      ARRAY(SELECT name FROM steam_forum.game_additional_content x WHERE x.steam_appid=g.steam_appid ORDER BY position) AS "additionalContent"
+      ARRAY(SELECT json_build_object('name', d.name, 'votes', x.vote_count) FROM steam_forum.game_tags x JOIN steam_forum.tags d ON d.id=x.tag_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS tags
       FROM steam_forum.games g JOIN steam_forum.game_steam_review_stats s ON s.steam_appid=g.steam_appid
       WHERE g.steam_appid=$1`, [appid]);
     if (!rows[0]) throw new NotFoundException('游戏不存在');

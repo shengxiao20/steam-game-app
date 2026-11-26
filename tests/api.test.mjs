@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createGameFixture, testDatabaseUrl } from './database-fixture.mjs';
 import { createApp } from '../apps/api/dist/app.js';
 import { readConfig } from '../apps/api/dist/config.js';
@@ -46,6 +48,11 @@ before(async () => {
   await client.query('BEGIN');
   try { await client.query(migration); await client.query('COMMIT'); }
   catch (error) { await client.query('ROLLBACK'); throw error; }
+  await client.query('BEGIN');
+  try {
+    await client.query(await readFile(new URL('../data/003_dataset.sql', import.meta.url), 'utf8'));
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
   app = await createApp(config);
   await app.listen(0, '127.0.0.1');
   base = `${await app.getUrl()}/api`;
@@ -146,8 +153,8 @@ test('ID-first pagination preserves ties, null dates and exclusion of games with
   const ids = [1002, 1003, 1004];
   try {
     for (const id of ids) await client.query(`INSERT INTO steam_forum.games
-      (steam_appid,name,is_released,release_date,achievement_count,is_free,source_initial_price_usd,metacritic_score,import_batch_id)
-      SELECT $1,name,is_released,release_date,achievement_count,is_free,source_initial_price_usd,metacritic_score,import_batch_id
+      (steam_appid,name,is_released,release_date,achievement_count,is_free,source_price,metacritic_score,import_batch_id)
+      SELECT $1,name,is_released,release_date,achievement_count,is_free,source_price,metacritic_score,import_batch_id
       FROM steam_forum.games WHERE steam_appid=730`, [id]);
     for (const id of ids.slice(0, 2)) await client.query(`INSERT INTO steam_forum.game_steam_review_stats
       (steam_appid,total_reviews,positive_reviews,negative_reviews,review_score_code,review_score_description,positive_percentage,import_batch_id)
@@ -175,7 +182,7 @@ test('details preserve source prices and zero values; missing games return 404',
   const game = await request('/games/1001');
   assert.equal(game.status, 200);
   assert.equal(game.data.isFree, false);
-  assert.equal(game.data.sourceInitialPriceUsd, '0.00');
+  assert.equal(game.data.sourcePrice, '0.00');
   assert.equal(game.data.metacriticScore, 0);
   assert.equal(game.data.releaseDate, null);
   assert.deepEqual(game.data.developers, []);
@@ -306,4 +313,58 @@ test('configuration rejects missing values and insecure production settings', ()
   assert.throws(() => readConfig({ ...process.env, API_HOST: '0.0.0.0' }), /127/);
   assert.throws(() => readConfig({ ...process.env, COOKIE_SECURE: 'maybe' }), /true or false/);
   assert.equal(readConfig({ ...process.env, NODE_ENV: 'production', APP_ORIGIN: 'https://forum.example', COOKIE_SECURE: 'true' }).cookieSecure, true);
+});
+
+test('replacement protects forum references, rolls back failures, preserves accounts and serves missing values', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'steam-replacement-test-'));
+  const run = promisify(execFile);
+  const database = new URL(testDatabaseUrl());
+  const env = { ...process.env, PGHOST: database.hostname, PGPORT: database.port,
+    PGUSER: decodeURIComponent(database.username), PGPASSWORD: decodeURIComponent(database.password) };
+  const snapshot = async () => {
+    const result = {};
+    for (const table of ['users', 'sessions', 'threads', 'replies']) {
+      result[table] = (await client.query(`SELECT to_jsonb(t) AS row FROM steam_forum.${table} t ORDER BY to_jsonb(t)::text`)).rows;
+    }
+    return result;
+  };
+  const original = await snapshot();
+  const source = join(directory, 'new.csv');
+  const replace = backup => run('python3', ['-m', 'scripts.replace_games', '--database', 'steam_forum_test',
+    '--csv', source, '--backup', join(directory, backup)], { env });
+  try {
+    await run('python3', ['-c', `import sys; from pathlib import Path; sys.path.insert(0, 'tests'); from test_replacement import _row, _write; _write(Path(sys.argv[1]), _row(app_id='1000'))`, source]);
+    await assert.rejects(replace('references.dump'));
+    assert.equal((await request('/games')).data.total, 3);
+    assert.deepEqual(await snapshot(), original);
+    await run('python3', ['-c', `import sys; from pathlib import Path; sys.path.insert(0, 'tests'); from test_replacement import _row, _write; _write(Path(sys.argv[1]), _row(), _row(app_id='1000', name='', release_date='', price='', price_status='unavailable', achievements='', metacritic_score='', positive='0', negative='0', genres='["Adventure"]', tags='["FPS"]'))`, source]);
+    await client.query("CREATE FUNCTION steam_forum.reject_replacement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'intentional replacement failure'; END $$; CREATE TRIGGER reject_replacement BEFORE INSERT ON steam_forum.game_tags FOR EACH ROW EXECUTE FUNCTION steam_forum.reject_replacement();");
+    try { await assert.rejects(replace('rollback.dump')); }
+    finally { await client.query('DROP TRIGGER reject_replacement ON steam_forum.game_tags; DROP FUNCTION steam_forum.reject_replacement();'); }
+    assert.equal((await request('/games')).data.total, 3);
+    assert.equal((await request('/games/730')).data.name, 'Counter-Strike 2');
+    assert.deepEqual(await snapshot(), original);
+    await replace('success.dump');
+    assert.deepEqual(await snapshot(), original);
+    assert.equal((await request('/games')).data.total, 2);
+    assert.equal((await request('/games/1001')).status, 404);
+    const missing = await request('/games/1000');
+    assert.equal(missing.status, 200);
+    for (const field of ['name', 'releaseDate', 'isReleased', 'isFree', 'sourcePrice',
+      'sourcePriceCurrency', 'achievementCount', 'metacriticScore', 'positivePercentage']) assert.equal(missing.data[field], null, field);
+    assert.equal(missing.data.dlcCount, 2);
+    assert.deepEqual(missing.data.tags, [{ name: 'FPS', votes: null }]);
+    assert.deepEqual((await request('/games/730')).data.tags, [{ name: 'Action', votes: 3 }, { name: 'FPS', votes: 12 }]);
+    assert.equal((await request('/games?free=true')).data.total, 1);
+    assert.equal((await request('/games?free=false')).data.total, 0);
+    const action = (await request('/games/filters')).data.genres.find(genre => genre.name === 'Action').id;
+    const adventure = (await request('/games/filters')).data.genres.find(genre => genre.name === 'Adventure').id;
+    assert.equal((await request(`/games?genre=${action}&genre=${adventure}`)).data.total, 1);
+    const raw = (await client.query("SELECT source_data FROM steam_forum.raw_games WHERE source_data->>'app_id'='1000' ORDER BY record_number DESC LIMIT 1")).rows[0].source_data;
+    assert.equal(raw.name, '');
+    assert.equal(raw.tags, '["FPS"]');
+    assert.equal(raw.price, '');
+    await assert.rejects(replace('success.dump'));
+    assert.equal((await request('/games')).data.total, 2);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

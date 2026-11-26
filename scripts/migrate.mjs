@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
-const migrations = { '001_forum': '../data/001_forum.sql', '002_game_indexes': '../data/002_game_indexes.sql' };
+const migrations = { '001_forum': '../data/001_forum.sql', '002_game_indexes': '../data/002_game_indexes.sql', '003_dataset': '../data/003_dataset.sql' };
 const version = process.argv[2];
 if (process.argv.length !== 3 || !Object.hasOwn(migrations, version)) {
-  throw new Error('Specify exactly one migration: 001_forum or 002_game_indexes');
+  throw new Error('Specify exactly one migration: 001_forum, 002_game_indexes or 003_dataset');
 }
 const sql = await readFile(new URL(migrations[version], import.meta.url), 'utf8');
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

@@ -14,26 +14,30 @@ export interface NamedItem { id: number; name: string }
 export interface Filters { genres: NamedItem[]; platforms: NamedItem[] }
 export interface Game {
   steamAppid: number;
-  name: string;
-  isReleased: boolean;
+  name: string | null;
+  isReleased: boolean | null;
   releaseDate: string | null;
-  isFree: boolean;
-  sourceInitialPriceUsd: string;
+  isFree: boolean | null;
+  sourcePrice: string | null;
+  sourcePriceCurrency: string | null;
+  priceStatus: 'free' | 'paid' | 'unavailable' | null;
   totalReviews: number;
-  positivePercentage: string;
+  positivePercentage: string | null;
 }
 export interface GameDetail extends Game {
-  achievementCount: number;
-  metacriticScore: number;
+  achievementCount: number | null;
+  metacriticScore: number | null;
+  dlcCount: number | null;
+  steamStoreAvailable: boolean | null;
   positiveReviews: number;
   negativeReviews: number;
-  reviewScoreDescription: string;
+  reviewScoreDescription: string | null;
   developers: string[];
   publishers: string[];
   genres: string[];
   categories: string[];
   platforms: string[];
-  additionalContent: string[];
+  tags: { name: string; votes: number | null }[];
 }
 export interface Author { id: string; username: string }
 export interface ThreadSummary {
@@ -45,7 +49,7 @@ export interface ThreadSummary {
   updatedAt: string;
   replyCount: number;
 }
-export interface Thread extends ThreadSummary { body: string; gameName: string }
+export interface Thread extends ThreadSummary { body: string; gameName: string | null }
 export interface Reply {
   id: string;
   threadId: string;

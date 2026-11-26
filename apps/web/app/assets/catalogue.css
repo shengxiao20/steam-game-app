@@ -54,7 +54,8 @@
 .game-stats strong { font-size: 14px; font-weight: 500; line-height: 1.4; }
 .game-card-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 11px; color: var(--muted); }
 .game-card-bottom strong { color: #c9ced9; font-weight: 500; font-variant-numeric: tabular-nums; }
-.card-action { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
+.game-card-bottom > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.card-action { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; color: var(--accent); }
 .game-heading { display: flex; justify-content: space-between; gap: 20px; align-items: center; margin-bottom: 22px; }
 .game-heading h1 { margin-bottom: 8px; }
 .game-heading p { margin-bottom: 0; font-size: 12px; }
