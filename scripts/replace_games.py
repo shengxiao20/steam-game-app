@@ -182,7 +182,7 @@ def main() -> None:
         print(json.dumps({'database': args.database, 'source_sha256': checksum, **report}, ensure_ascii=False, indent=2), flush=True)
         with backup.open('xb') as handle:
             backup.chmod(0o600)
-            subprocess.run(['pg_dump', '-w', '--dbname', args.database, '--schema', 'steam_forum', '--format', 'custom'], stdout=handle, check=True)
+            subprocess.run(['pg_dump', '-w', '--dbname', args.database, '--schema', 'steam_forum', '--extension', 'pg_trgm', '--format', 'custom'], stdout=handle, check=True)
         subprocess.run(['pg_restore', '--list', str(backup)], stdout=subprocess.DEVNULL, check=True)
         print(f'Backup created and archive inspected: {backup}', flush=True)
         script = directory / 'replace.sql'
