@@ -173,10 +173,11 @@ test('game listing supports stable pagination, filters and literal search', asyn
   assert.equal((await request('/games?page=2&limit=1')).data.items[0].steamAppid, 1000);
   assert.equal((await request('/games?free=true&genre=1&platform=1')).data.total, 1);
   assert.equal((await request('/games?free=false')).data.total, 2);
+  assert.equal((await request('/games?search=l')).data.total, 2);
   assert.equal((await request('/games?search=100%25_')).data.total, 1);
   assert.equal((await request('/games?search=%25_')).data.total, 1);
   assert.equal((await request('/games?search=%27%20OR%201%3D1--')).data.total, 0);
-  assert.equal((await request('/games?sort=name')).data.items[0].name, 'Counter-Strike 2');
+  assert.deepEqual((await request('/games?sort=positive')).data.items.map(game => game.steamAppid), [730, 1000, 1001]);
   assert.equal((await request('/games?sort=release')).data.items[0].steamAppid, 1000);
 });
 
@@ -213,6 +214,7 @@ test('genre validation rejects invalid single values and array members', async (
 
 test('ID-first pagination preserves ties, null dates and exclusion of games without review rows', async () => {
   const ids = [1002, 1003, 1004];
+  const [savedRate] = (await client.query('SELECT positive_percentage FROM steam_forum.game_steam_review_stats WHERE steam_appid=1001')).rows;
   try {
     for (const id of ids) await client.query(`INSERT INTO steam_forum.games
       (steam_appid,name,is_released,release_date,achievement_count,is_free,source_price,metacritic_score,import_batch_id)
@@ -222,11 +224,15 @@ test('ID-first pagination preserves ties, null dates and exclusion of games with
       (steam_appid,total_reviews,positive_reviews,negative_reviews,positive_percentage,import_batch_id)
       SELECT $1,total_reviews,positive_reviews,negative_reviews,positive_percentage,import_batch_id
       FROM steam_forum.game_steam_review_stats WHERE steam_appid=730`, [id]);
-    for (const sort of ['reviews', 'name']) {
+    await client.query('UPDATE steam_forum.game_steam_review_stats SET positive_percentage=NULL WHERE steam_appid=1001');
+    for (const sort of ['reviews', 'positive']) {
       const page = await request(`/games?limit=2&page=2&sort=${sort}`);
       assert.equal(page.data.total, 5);
       assert.deepEqual(page.data.items.map(game => game.steamAppid), [1003, 1000]);
     }
+    const rated = await request('/games?limit=5&sort=positive');
+    assert.deepEqual(rated.data.items.map(game => game.steamAppid), [730, 1002, 1003, 1000, 1001]);
+    assert.equal(rated.data.items.at(-1).positivePercentage, null);
     const released = await request('/games?limit=2&page=2&sort=release');
     assert.deepEqual(released.data.items.map(game => game.steamAppid), [1002, 1003]);
     const last = await request('/games?limit=1&page=5&sort=release');
@@ -237,6 +243,7 @@ test('ID-first pagination preserves ties, null dates and exclusion of games with
   } finally {
     await client.query('DELETE FROM steam_forum.game_steam_review_stats WHERE steam_appid=ANY($1::integer[])', [ids]);
     await client.query('DELETE FROM steam_forum.games WHERE steam_appid=ANY($1::integer[])', [ids]);
+    await client.query('UPDATE steam_forum.game_steam_review_stats SET positive_percentage=$1 WHERE steam_appid=1001', [savedRate.positive_percentage]);
   }
 });
 
@@ -255,7 +262,7 @@ test('details preserve source prices and zero values; missing games return 404',
 });
 
 test('validation rejects unknown fields, invalid booleans, IDs and bounds', async () => {
-  for (const path of ['/games?page=0', '/games?limit=51', '/games?free=1', '/games?sort=unknown', '/games?search=x', '/games?extra=x', '/games/2147483648', '/threads/not-a-uuid']) {
+  for (const path of ['/games?page=0', '/games?limit=51', '/games?free=1', '/games?sort=unknown', '/games?sort=name', '/games?search=', '/games?extra=x', '/games/2147483648', '/threads/not-a-uuid']) {
     assert.equal((await request(path)).status, 400, path);
   }
   assert.equal((await request('/auth/register', { method: 'POST', body: { username: 'valid_name', password: 'short' } })).status, 400);

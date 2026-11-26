@@ -87,7 +87,7 @@ test('guests can browse, search, paginate and use the mobile layout', async ({ p
 test('page jump supports Enter, button, validation and route synchronization', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/?limit=1&search=te&sort=name');
+  await page.goto('/?limit=1&search=te&sort=positive');
   const input = page.getByRole('textbox', { name: '页码', exact: true });
   await expect(input).toHaveValue('1');
   await input.fill('3');
@@ -97,7 +97,7 @@ test('page jump supports Enter, button, validation and route synchronization', a
   expect(lastPage.searchParams.get('page')).toBe('3');
   expect(lastPage.searchParams.get('limit')).toBe('1');
   expect(lastPage.searchParams.get('search')).toBe('te');
-  expect(lastPage.searchParams.get('sort')).toBe('name');
+  expect(lastPage.searchParams.get('sort')).toBe('positive');
   await expect(page.getByRole('button', { name: '下一页' })).toBeDisabled();
   await input.fill('2');
   await page.getByRole('button', { name: '跳转', exact: true }).click();
