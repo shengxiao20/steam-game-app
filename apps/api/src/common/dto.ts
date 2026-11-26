@@ -12,7 +12,7 @@ export class AppIdDto {
   appid!: number;
 }
 export class GameQueryDto extends PaginationDto {
-  @ValidateIf((_, value) => value !== undefined) @IsString() @Length(2, 100)
+  @ValidateIf((_, value) => value !== undefined) @IsString() @Length(1, 100)
   search?: string;
   @ValidateIf((_, value) => value !== undefined) @Type(() => Number)
   @Transform(({ value }) => Array.isArray(value) ? value : [value])
@@ -24,8 +24,8 @@ export class GameQueryDto extends PaginationDto {
   @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
   @IsBoolean()
   free?: boolean;
-  @IsIn(['reviews', 'name', 'release'])
-  sort: 'reviews' | 'name' | 'release' = 'reviews';
+  @IsIn(['reviews', 'positive', 'release'])
+  sort: 'reviews' | 'positive' | 'release' = 'reviews';
 }
 export class CredentialsDto {
   @IsString() @Matches(/^[a-zA-Z0-9_]{3,24}$/, { message: '用户名须为 3–24 位英文字母、数字或下划线' })

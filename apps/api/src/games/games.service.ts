@@ -39,7 +39,7 @@ export class GamesService {
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const from = `FROM steam_forum.games g JOIN steam_forum.game_steam_review_stats s ON s.steam_appid=g.steam_appid ${where}`;
     const [count] = await this.db.query<{ total: number }>(`SELECT count(*)::integer AS total ${from}`, values);
-    const order = { reviews: 's.total_reviews DESC', name: 'g.name ASC', release: 'g.release_date DESC NULLS LAST' }[input.sort];
+    const order = { reviews: 's.total_reviews DESC', positive: 's.positive_percentage DESC NULLS LAST', release: 'g.release_date DESC NULLS LAST' }[input.sort];
     // Select IDs first. Fetch display fields only for the requested page.
     const items = await this.db.query<Game>(`WITH page_keys AS MATERIALIZED (
       SELECT g.steam_appid ${from}
