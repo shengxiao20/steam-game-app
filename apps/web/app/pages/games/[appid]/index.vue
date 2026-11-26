@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { GameDetail, Page, ThreadSummary } from '@steam-forum/contracts';
-import { formatCount, formatFree, formatGameName, formatPercent, formatPrice, formatTime } from '~/utils/format';
+import { formatCount, formatFree, formatGameName, formatPercent, formatPrice, formatTime, formatUserTags } from '~/utils/format';
 const route = useRoute();
 const { user } = useAuth();
 const url = computed(() => `/api/games/${route.params.appid}`);
@@ -13,7 +13,7 @@ const attributes = computed(() => {
     { label: '开发商', items: game.value.developers }, { label: '发行商', items: game.value.publishers },
     { label: '类型', items: game.value.genres }, { label: '平台', items: game.value.platforms },
     { label: 'Steam 功能', items: game.value.categories },
-    { label: '用户标签', items: game.value.tags.map(tag => tag.name) },
+    { label: '用户标签', items: formatUserTags(game.value.tags) },
   ];
 });
 async function changePage(page: number) { await navigateTo({ path: route.path, query: { ...route.query, page } }); }
