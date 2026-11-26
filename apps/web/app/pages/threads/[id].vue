@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Page, Reply, Thread, ThreadInput } from '@steam-forum/contracts';
-import { formatTime } from '~/utils/format';
+import { formatGameName, formatTime } from '~/utils/format';
 const route = useRoute();
 const { user } = useAuth();
 const { pending: submitting, message, execute } = useAction();
@@ -44,7 +44,7 @@ async function reply(input: ThreadInput) {
 <template>
   <AsyncPanel :pending="pending" :error="error" @retry="refresh()">
     <template v-if="thread">
-      <NuxtLink class="back-link" :to="`/games/${thread.steamAppid}`"><AppIcon name="arrow-left" :size="16" />{{ thread.gameName }}</NuxtLink>
+      <NuxtLink class="back-link" :to="`/games/${thread.steamAppid}`"><AppIcon name="arrow-left" :size="16" />{{ formatGameName(thread.gameName, thread.steamAppid) }}</NuxtLink>
       <article class="thread-detail panel">
         <h1>{{ thread.title }}</h1>
         <div class="content-meta"><strong><AppIcon name="user" :size="15" />{{ thread.author.username }}</strong><time :datetime="thread.createdAt">{{ formatTime(thread.createdAt) }} UTC</time><span class="reply-count"><AppIcon name="message" :size="14" />{{ thread.replyCount }} 回复</span></div>
