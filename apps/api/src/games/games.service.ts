@@ -9,6 +9,26 @@ const GAME_FIELDS = `g.steam_appid AS "steamAppid", g.name, g.is_released AS "is
   g.price_status AS "priceStatus", s.total_reviews AS "totalReviews",
   s.positive_percentage AS "positivePercentage"`;
 
+const GENRE_LABELS: Record<string, string> = {
+  '360 video': '360° 视频', accounting: '会计', action: '动作', adventure: '冒险', aventura: '冒险', aventure: '冒险',
+  'animation & modeling': '动画与建模', 'audio production': '音频制作', casual: '休闲', occasionnel: '休闲',
+  'design & illustration': '设计与插画', documentary: '纪录片', education: '教育', episodic: '分章节',
+  'early access': '抢先体验', '早期アクセス': '抢先体验', 'free to play': '免费游玩', gratuit: '免费游玩',
+  indie: '独立游戏', independant: '独立游戏', 'インディー': '独立游戏', 'game development': '游戏开发',
+  gore: '血腥', 'massively multiplayer': '大型多人在线', movie: '电影', nudity: '裸露',
+  'photo editing': '图片编辑', racing: '竞速', rpg: '角色扮演', 'sexual content': '成人内容', short: '短篇',
+  simulation: '模拟', simuladores: '模拟', simulators: '模拟', 'software training': '软件培训', sports: '体育',
+  strategy: '策略', strategie: '策略', tutorial: '教程', utilities: '实用工具',
+  'video production': '视频制作', violent: '暴力', 'web publishing': '网络出版',
+};
+
+function normalizeGenreName(value: string) {
+  return value.normalize('NFKC').trim().toLocaleLowerCase('en-US').normalize('NFD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').replace(/\s+/g, ' ');
+}
+
+interface GenreGroup { id: number; name: string; ids: number[] }
+
 @Injectable()
 export class GamesService {
   constructor(private readonly db: Database) {}
@@ -18,10 +38,27 @@ export class GamesService {
   }
   async filters(): Promise<Filters> {
     const [genres, platforms] = await Promise.all([
-      this.db.query<{ id: number; name: string }>('SELECT id::integer, name FROM steam_forum.genres ORDER BY name'),
+      this.genreGroups(),
       this.db.query<{ id: number; name: string }>('SELECT id::integer, name FROM steam_forum.platforms ORDER BY name'),
     ]);
     return { genres, platforms };
+  }
+  private async genreGroups(): Promise<GenreGroup[]> {
+    const rows = await this.db.query<{ id: number; name: string }>('SELECT id::integer, name FROM steam_forum.genres');
+    const groups = new Map<string, GenreGroup>();
+    for (const row of rows) {
+      const sourceName = row.name.trim();
+      const label = GENRE_LABELS[normalizeGenreName(sourceName)] ?? sourceName;
+      const key = normalizeGenreName(label);
+      const group = groups.get(key);
+      if (group) {
+        group.ids.push(row.id);
+        group.id = Math.min(group.id, row.id);
+      } else groups.set(key, { id: row.id, name: label, ids: [row.id] });
+    }
+    const result = [...groups.values()];
+    for (const group of result) group.ids.sort((a, b) => a - b);
+    return result.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
   }
   async list(input: GameQueryDto): Promise<Page<Game>> {
     const conditions: string[] = [];
@@ -31,8 +68,14 @@ export class GamesService {
       const literal = input.search.replace(/[\\%_]/g, '\\$&');
       conditions.push(`g.name ILIKE ${bind(`%${literal}%`)} ESCAPE E'\\\\'`);
     }
-    for (const genre of new Set(input.genre)) {
-      conditions.push(`EXISTS (SELECT 1 FROM steam_forum.game_genres x WHERE x.steam_appid=g.steam_appid AND x.genre_id=${bind(genre)})`);
+    if (input.genre?.length) {
+      const groups = await this.genreGroups();
+      const groupById = new Map(groups.flatMap(group => group.ids.map(id => [id, group] as const)));
+      const selected = new Set([...new Set(input.genre)].map(id => groupById.get(id)?.id ?? id));
+      for (const id of selected) {
+        const genreIds = groupById.get(id)?.ids ?? [id];
+        conditions.push(`EXISTS (SELECT 1 FROM steam_forum.game_genres x WHERE x.steam_appid=g.steam_appid AND x.genre_id=ANY(${bind(genreIds)}::integer[]))`);
+      }
     }
     if (input.platform !== undefined) conditions.push(`EXISTS (SELECT 1 FROM steam_forum.game_platforms x WHERE x.steam_appid=g.steam_appid AND x.platform_id=${bind(input.platform)})`);
     if (input.free !== undefined) conditions.push(`g.is_free=${bind(input.free)}`);

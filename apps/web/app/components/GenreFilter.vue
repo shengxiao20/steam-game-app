@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import type { NamedItem } from '@steam-forum/contracts';
-defineProps<{ genres: NamedItem[] }>();
+import type { GenreOption } from '@steam-forum/contracts';
+defineProps<{ genres: GenreOption[] }>();
 const selected = defineModel<string[]>({ required: true });
+function isSelected(genre: GenreOption) {
+  return genre.ids.some(id => selected.value.includes(String(id)));
+}
+function toggle(genre: GenreOption, event: Event) {
+  const ids = new Set(genre.ids.map(String));
+  const next = selected.value.filter(id => !ids.has(id));
+  if ((event.target as HTMLInputElement).checked) next.push(String(genre.id));
+  selected.value = next;
+}
 </script>
 
 <template>
@@ -12,8 +21,8 @@ const selected = defineModel<string[]>({ required: true });
       <button type="button" class="text-button" :disabled="selected.length === 0" @click="selected = []">清空类型<span v-if="selected.length">（{{ selected.length }}）</span></button>
     </div>
     <div class="genre-options">
-      <label v-for="genre in genres" :key="genre.id" class="genre-option" :class="{ 'is-selected': selected.includes(String(genre.id)) }">
-        <input v-model="selected" type="checkbox" :value="String(genre.id)">
+      <label v-for="genre in genres" :key="genre.id" class="genre-option" :class="{ 'is-selected': isSelected(genre) }">
+        <input type="checkbox" :checked="isSelected(genre)" @change="toggle(genre, $event)">
         <span>{{ genre.name }}</span>
       </label>
     </div>

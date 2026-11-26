@@ -11,7 +11,8 @@ export interface User {
 }
 export interface Session { user: User | null }
 export interface NamedItem { id: number; name: string }
-export interface Filters { genres: NamedItem[]; platforms: NamedItem[] }
+export interface GenreOption extends NamedItem { ids: number[] }
+export interface Filters { genres: GenreOption[]; platforms: NamedItem[] }
 export interface Game {
   steamAppid: number;
   name: string | null;
