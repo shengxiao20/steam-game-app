@@ -111,6 +111,37 @@ test('game listing supports stable pagination, filters and literal search', asyn
   assert.equal((await request('/games?sort=release')).data.items[0].steamAppid, 1000);
 });
 
+test('genre filters require every selected type and preserve pagination', async () => {
+  const adventure = await request('/games?genre=2&limit=1&page=2');
+  assert.equal(adventure.status, 200);
+  assert.equal(adventure.data.total, 2);
+  assert.deepEqual(adventure.data.items.map(game => game.steamAppid), [1000]);
+  const combined = await request('/games?genre=1&genre=2&free=true&platform=1&limit=1');
+  assert.equal(combined.status, 200);
+  assert.equal(combined.data.total, 1);
+  assert.deepEqual(combined.data.items.map(game => game.steamAppid), [730]);
+  const next = await request('/games?genre=1&genre=2&limit=1&page=2');
+  assert.equal(next.data.total, 1);
+  assert.deepEqual(next.data.items, []);
+  const disjoint = await request('/games?genre=1&genre=3');
+  assert.equal(disjoint.status, 200);
+  assert.equal(disjoint.data.total, 0);
+  assert.deepEqual(disjoint.data.items, []);
+  const repeated = await request('/games?genre=2&genre=1&genre=2');
+  assert.equal(repeated.status, 200);
+  assert.equal(repeated.data.total, 1);
+  assert.deepEqual(repeated.data.items.map(game => game.steamAppid), [730]);
+  assert.equal((await request('/games?genre=1&genre=999999')).data.total, 0);
+});
+
+test('genre validation rejects invalid single values and array members', async () => {
+  for (const value of ['', '0', '-1', '1.5', '2147483648', 'invalid', '1,2']) {
+    for (const query of [`genre=${value}`, `genre=1&genre=${value}`]) {
+      assert.equal((await request(`/games?${query}`)).status, 400, query);
+    }
+  }
+});
+
 test('ID-first pagination preserves ties, null dates and exclusion of games without review rows', async () => {
   const ids = [1002, 1003, 1004];
   try {

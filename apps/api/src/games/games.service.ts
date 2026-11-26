@@ -30,7 +30,9 @@ export class GamesService {
       const literal = input.search.replace(/[\\%_]/g, '\\$&');
       conditions.push(`g.name ILIKE ${bind(`%${literal}%`)} ESCAPE E'\\\\'`);
     }
-    if (input.genre !== undefined) conditions.push(`EXISTS (SELECT 1 FROM steam_forum.game_genres x WHERE x.steam_appid=g.steam_appid AND x.genre_id=${bind(input.genre)})`);
+    for (const genre of new Set(input.genre)) {
+      conditions.push(`EXISTS (SELECT 1 FROM steam_forum.game_genres x WHERE x.steam_appid=g.steam_appid AND x.genre_id=${bind(genre)})`);
+    }
     if (input.platform !== undefined) conditions.push(`EXISTS (SELECT 1 FROM steam_forum.game_platforms x WHERE x.steam_appid=g.steam_appid AND x.platform_id=${bind(input.platform)})`);
     if (input.free !== undefined) conditions.push(`g.is_free=${bind(input.free)}`);
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
