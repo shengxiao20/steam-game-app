@@ -48,7 +48,7 @@ class ReplacementRecord:
 
     def review_values(self, batch_id: str) -> tuple:
         return (self.appid, self.positive + self.negative, self.positive, self.negative,
-                None, None, self.positive_percentage, batch_id)
+                self.positive_percentage, batch_id)
 
 
 def _integer(value: str, field: str, maximum: int = 2147483647) -> int:

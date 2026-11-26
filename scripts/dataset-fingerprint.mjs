@@ -7,7 +7,7 @@ const tables = {
   game_steam_review_stats: 'steam_appid', companies: 'id', game_companies: 'steam_appid, company_id, role',
   genres: 'id', game_genres: 'steam_appid, genre_id', categories: 'id',
   game_categories: 'steam_appid, category_id', platforms: 'id',
-  game_platforms: 'steam_appid, platform_id', game_additional_content: 'steam_appid, position',
+  game_platforms: 'steam_appid, platform_id',
   tags: 'id', game_tags: 'steam_appid, tag_id',
 };
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

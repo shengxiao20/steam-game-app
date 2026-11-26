@@ -108,6 +108,54 @@ test('index migration rolls back on failure, records its hash and rejects repeat
   assert.equal((await client.query('SELECT count(*)::integer AS n FROM steam_forum.games')).rows[0].n, 3);
 });
 
+test('schema cleanup rejects populated storage, rolls back failures and preserves retained data', async () => {
+  const migration = await readFile(new URL('../data/005_schema_cleanup.sql', import.meta.url), 'utf8');
+  const rejectMigration = async (sql, code) => {
+    await client.query('BEGIN');
+    try { await assert.rejects(client.query(sql), { code }); }
+    finally { await client.query('ROLLBACK'); }
+  };
+  // Legacy fixtures contain score codes. Cleanup must preserve them until cleared.
+  await rejectMigration(migration, '55000');
+  assert.deepEqual((await client.query('SELECT count(review_score_code)::int AS codes, count(review_score_description)::int AS labels FROM steam_forum.game_steam_review_stats')).rows[0], { codes: 3, labels: 3 });
+  await client.query('UPDATE steam_forum.game_steam_review_stats SET review_score_code=NULL');
+  await rejectMigration(migration, '55000');
+  assert.equal((await client.query('SELECT count(review_score_description)::int AS labels FROM steam_forum.game_steam_review_stats')).rows[0].labels, 3);
+  await client.query('UPDATE steam_forum.game_steam_review_stats SET review_score_description=NULL');
+  await client.query("INSERT INTO steam_forum.game_additional_content VALUES (730,1,'Existing content')");
+  try {
+    await rejectMigration(migration, '55000');
+    assert.deepEqual((await client.query('SELECT name FROM steam_forum.game_additional_content')).rows, [{ name: 'Existing content' }]);
+  } finally { await client.query('DELETE FROM steam_forum.game_additional_content'); }
+  await rejectMigration(`ALTER INDEX steam_forum.games_name_appid_idx RENAME TO temporarily_unavailable;\n${migration}`, '42P01');
+  const snapshot = async () => {
+    const result = {};
+    const tables = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname='steam_forum' AND tablename<>'game_additional_content' ORDER BY tablename")).rows;
+    for (const { tablename } of tables) {
+      const row = tablename === 'game_steam_review_stats' ? "to_jsonb(t)-'review_score_code'-'review_score_description'" : 'to_jsonb(t)';
+      const where = tablename === 'schema_migrations' ? " WHERE version<>'005_schema_cleanup'" : '';
+      result[tablename] = (await client.query(`SELECT ${row} AS row FROM steam_forum.${tablename} t${where} ORDER BY 1`)).rows;
+    }
+    return result;
+  };
+  const original = await snapshot();
+  const detail = (await request('/games/730')).data;
+  await rejectMigration(`${migration}\nSELECT 1 / 0;`, '22012');
+  assert.equal((await client.query('SELECT count(*)::int AS n FROM steam_forum.game_additional_content')).rows[0].n, 0);
+  assert.deepEqual((await client.query('SELECT count(review_score_code)::int AS codes, count(review_score_description)::int AS labels FROM steam_forum.game_steam_review_stats')).rows[0], { codes: 0, labels: 0 });
+  assert.deepEqual(await snapshot(), original);
+  const run = promisify(execFile);
+  const args = [fileURLToPath(new URL('../scripts/migrate.mjs', import.meta.url)), '005_schema_cleanup'];
+  const options = { env: { ...process.env, DATABASE_URL: testDatabaseUrl() } };
+  await run(process.execPath, args, options);
+  assert.equal((await client.query("SELECT to_regclass('steam_forum.game_additional_content') AS name")).rows[0].name, null);
+  await assert.rejects(client.query('SELECT review_score_code, review_score_description FROM steam_forum.game_steam_review_stats'), { code: '42703' });
+  assert.deepEqual(await snapshot(), original);
+  assert.deepEqual((await request('/games/730')).data, detail);
+  await assert.rejects(run(process.execPath, args, options));
+  assert.deepEqual(await snapshot(), original);
+});
+
 test('game listing supports stable pagination, filters and literal search', async () => {
   const first = await request('/games?limit=1');
   assert.equal(first.status, 200);
@@ -162,8 +210,8 @@ test('ID-first pagination preserves ties, null dates and exclusion of games with
       SELECT $1,name,is_released,release_date,achievement_count,is_free,source_price,metacritic_score,import_batch_id
       FROM steam_forum.games WHERE steam_appid=730`, [id]);
     for (const id of ids.slice(0, 2)) await client.query(`INSERT INTO steam_forum.game_steam_review_stats
-      (steam_appid,total_reviews,positive_reviews,negative_reviews,review_score_code,review_score_description,positive_percentage,import_batch_id)
-      SELECT $1,total_reviews,positive_reviews,negative_reviews,review_score_code,review_score_description,positive_percentage,import_batch_id
+      (steam_appid,total_reviews,positive_reviews,negative_reviews,positive_percentage,import_batch_id)
+      SELECT $1,total_reviews,positive_reviews,negative_reviews,positive_percentage,import_batch_id
       FROM steam_forum.game_steam_review_stats WHERE steam_appid=730`, [id]);
     for (const sort of ['reviews', 'name']) {
       const page = await request(`/games?limit=2&page=2&sort=${sort}`);
@@ -318,6 +366,57 @@ test('configuration rejects missing values and insecure production settings', ()
   assert.throws(() => readConfig({ ...process.env, API_HOST: '0.0.0.0' }), /127/);
   assert.throws(() => readConfig({ ...process.env, COOKIE_SECURE: 'maybe' }), /true or false/);
   assert.equal(readConfig({ ...process.env, NODE_ENV: 'production', APP_ORIGIN: 'https://forum.example', COOKIE_SECURE: 'true' }).cookieSecure, true);
+});
+
+test('replacement migrates legacy data and removes only obsolete current fields', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'steam-schema-upgrade-test-'));
+  const databaseName = 'steam_forum_migrate_test';
+  const run = promisify(execFile);
+  const database = new URL(testDatabaseUrl());
+  const env = { ...process.env, PGHOST: database.hostname, PGPORT: database.port,
+    PGUSER: decodeURIComponent(database.username), PGPASSWORD: decodeURIComponent(database.password) };
+  const targetUrl = new URL(testDatabaseUrl());
+  targetUrl.pathname = `/${databaseName}`;
+  const target = new pg.Client({ connectionString: targetUrl.toString() });
+  let created = false;
+  try {
+    await client.query(`CREATE DATABASE ${databaseName}`);
+    created = true;
+    await target.connect();
+    await target.query('BEGIN');
+    try {
+      await target.query(await readFile(new URL('../data/schema.sql', import.meta.url), 'utf8'));
+      await target.query(await readFile(new URL('./fixtures/games.sql', import.meta.url), 'utf8'));
+      await target.query(await readFile(new URL('../data/001_forum.sql', import.meta.url), 'utf8'));
+      await target.query(await readFile(new URL('../data/002_game_indexes.sql', import.meta.url), 'utf8'));
+      await target.query(`INSERT INTO steam_forum.raw_games
+        (import_batch_id,record_number,steam_appid,name,developers,publishers,categories,genres,required_age,n_achievements,platforms,is_released,release_date,additional_content,total_reviews,total_positive,total_negative,review_score,review_score_desc,positive_percentual,metacritic,is_free,"price_initial (USD)")
+        VALUES ('00000000-0000-4000-8000-000000000001',1,'730','Counter-Strike 2','[]','[]','[]','[]','0','0','windows','True','2012-08-21','Legacy DLC','100','90','10','8','Very Positive','90','0','True','0')`);
+      await target.query("INSERT INTO steam_forum.game_additional_content VALUES (730,1,'Legacy DLC')");
+      await target.query('COMMIT');
+    } catch (error) { await target.query('ROLLBACK'); throw error; }
+    const source = join(directory, 'replacement.csv');
+    await run('python3', ['-c', `import sys; from pathlib import Path; sys.path.insert(0, 'tests'); from test_replacement import _row, _write; _write(Path(sys.argv[1]), _row(app_id='1000'))`, source]);
+    const backup = join(directory, 'pre-cleanup.dump');
+    await run('python3', ['-m', 'scripts.replace_games', '--database', databaseName,
+      '--csv', source, '--backup', backup, '--migrate'], { env });
+    const migrations = (await target.query("SELECT version,sha256 FROM steam_forum.schema_migrations WHERE version IN ('003_dataset','005_schema_cleanup') ORDER BY version")).rows;
+    for (const version of ['003_dataset','005_schema_cleanup']) {
+      const sql = await readFile(new URL(`../data/${version}.sql`, import.meta.url), 'utf8');
+      assert.equal(migrations.find(row => row.version === version).sha256, createHash('sha256').update(sql).digest('hex'));
+    }
+    assert.equal((await target.query("SELECT to_regclass('steam_forum.game_additional_content') AS name")).rows[0].name, null);
+    assert.deepEqual((await target.query("SELECT to_regclass('steam_forum.game_steam_review_stats') IS NOT NULL AS present, count(*)::int AS games FROM steam_forum.game_steam_review_stats")).rows[0], { present: true, games: 1 });
+    assert.deepEqual((await target.query('SELECT steam_appid,total_reviews,positive_reviews,negative_reviews,positive_percentage FROM steam_forum.game_steam_review_stats')).rows[0], {
+      steam_appid: 1000, total_reviews: 3, positive_reviews: 2, negative_reviews: 1, positive_percentage: '66.67',
+    });
+    assert.equal((await target.query("SELECT source_data->>'additional_content' AS preserved FROM steam_forum.raw_games WHERE source_data->>'steam_appid'='730'")).rows[0].preserved, 'Legacy DLC');
+    await assert.rejects(target.query('SELECT review_score_code,review_score_description FROM steam_forum.game_steam_review_stats'), { code: '42703' });
+  } finally {
+    if (target._connected) await target.end();
+    if (created) await client.query(`DROP DATABASE ${databaseName}`);
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('replacement protects forum references, rolls back failures, preserves accounts and serves missing values', async () => {

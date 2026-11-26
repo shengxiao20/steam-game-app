@@ -33,7 +33,6 @@ export interface GameDetail extends Game {
   steamStoreAvailable: boolean | null;
   positiveReviews: number;
   negativeReviews: number;
-  reviewScoreDescription: string | null;
   developers: string[];
   publishers: string[];
   genres: string[];
