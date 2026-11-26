@@ -55,6 +55,7 @@ export class GamesService {
       g.achievement_count AS "achievementCount", g.metacritic_score AS "metacriticScore",
       g.dlc_count AS "dlcCount", g.steam_store_available AS "steamStoreAvailable",
       s.positive_reviews AS "positiveReviews", s.negative_reviews AS "negativeReviews",
+      s.review_score_description AS "reviewScoreDescription",
       ARRAY(SELECT c.name FROM steam_forum.game_companies x JOIN steam_forum.companies c ON c.id=x.company_id WHERE x.steam_appid=g.steam_appid AND x.role='developer' ORDER BY c.name) AS developers,
       ARRAY(SELECT c.name FROM steam_forum.game_companies x JOIN steam_forum.companies c ON c.id=x.company_id WHERE x.steam_appid=g.steam_appid AND x.role='publisher' ORDER BY c.name) AS publishers,
       ARRAY(SELECT d.name FROM steam_forum.game_genres x JOIN steam_forum.genres d ON d.id=x.genre_id WHERE x.steam_appid=g.steam_appid ORDER BY d.name) AS genres,

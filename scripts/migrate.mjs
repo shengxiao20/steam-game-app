@@ -3,10 +3,17 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
-const migrations = { '001_forum': '../data/001_forum.sql', '002_game_indexes': '../data/002_game_indexes.sql', '003_dataset': '../data/003_dataset.sql', '004_source_reviews': '../data/004_source_reviews.sql', '005_schema_cleanup': '../data/005_schema_cleanup.sql' };
+const migrations = {
+  '001_forum': '../data/001_forum.sql',
+  '002_game_indexes': '../data/002_game_indexes.sql',
+  '003_dataset': '../data/003_dataset.sql',
+  '004_source_reviews': '../data/004_source_reviews.sql',
+  '005_schema_cleanup': '../data/005_schema_cleanup.sql',
+  '006_restore_review_score_description': '../data/006_restore_review_score_description.sql',
+};
 const version = process.argv[2];
 if (process.argv.length !== 3 || !Object.hasOwn(migrations, version)) {
-  throw new Error('Specify exactly one migration: 001_forum, 002_game_indexes, 003_dataset, 004_source_reviews or 005_schema_cleanup');
+  throw new Error(`Specify exactly one migration: ${Object.keys(migrations).join(', ')}`);
 }
 const sql = await readFile(new URL(migrations[version], import.meta.url), 'utf8');
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
