@@ -14,6 +14,7 @@ const { pending, message, execute } = useAction();
         </NuxtLink>
         <nav aria-label="主导航">
           <NuxtLink class="nav-item catalogue-nav" to="/"><AppIcon name="library" :size="15" />游戏目录</NuxtLink>
+          <NuxtLink class="nav-item" to="/seckill">限量秒杀</NuxtLink>
           <template v-if="user">
             <span class="account-name">
               <AppIcon name="user" :size="15" />

@@ -1,0 +1,27 @@
+.eyebrow { display: inline-block; margin-bottom: 8px; color: var(--accent); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.seckill-card { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 24px; align-items: start; max-width: 840px; padding: 26px; }
+.seckill-mark { min-height: 112px; display: grid; place-items: center; border: 1px solid #35415a; border-radius: 8px; background: linear-gradient(145deg, #222c42, #181b21 72%); color: var(--accent); font-size: 25px; font-weight: 750; letter-spacing: .08em; }
+.seckill-content { min-width: 0; }
+.seckill-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.seckill-heading h2 { margin: 10px 0 0; font-size: 21px; }
+.seckill-mock-label { flex: 0 0 auto; color: var(--muted); font-size: 11px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; }
+.seckill-disclaimer { margin: 14px 0 20px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.seckill-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
+.seckill-stats > div { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); }
+.seckill-stats span, .seckill-code > span { color: var(--muted); font-size: 11px; }
+.seckill-stats strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.seckill-notice { margin: 0 0 12px; color: var(--accent); font-size: 12px; }
+.seckill-code { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 14px 0; padding: 14px; border: 1px solid #35415a; border-radius: 6px; background: var(--accent-soft); }
+.seckill-code code { color: var(--text); font-size: 15px; font-weight: 700; letter-spacing: .06em; overflow-wrap: anywhere; }
+.seckill-footnote { margin: 12px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .seckill-card { grid-template-columns: 1fr; gap: 16px; padding: 18px; }
+  .seckill-mark { min-height: 72px; font-size: 21px; }
+  .seckill-heading h2 { font-size: 18px; }
+  .seckill-mock-label { font-size: 10px; }
+  .seckill-stats { gap: 7px; }
+  .seckill-stats > div { padding: 10px 8px; }
+  .seckill-stats span { font-size: 10px; }
+  .seckill-stats strong { font-size: 13px; }
+  .seckill-code code { font-size: 13px; }
+}
