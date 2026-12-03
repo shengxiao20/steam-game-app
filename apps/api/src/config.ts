@@ -1,5 +1,6 @@
 export interface AppConfig {
   databaseUrl: string;
+  redisUrl: string;
   host: string;
   port: number;
   appOrigin: string;
@@ -28,5 +29,10 @@ export function readConfig(env: NodeJS.ProcessEnv): AppConfig {
   if (env.NODE_ENV === 'production' && (origin.protocol !== 'https:' || env.COOKIE_SECURE !== 'true')) {
     throw new Error('Production requires HTTPS and COOKIE_SECURE=true');
   }
-  return { databaseUrl, host: env.API_HOST, port, appOrigin: origin.origin, cookieSecure: env.COOKIE_SECURE === 'true' };
+  const redisUrl = env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+  if (!['redis:', 'rediss:'].includes(new URL(redisUrl).protocol)) throw new Error('REDIS_URL must be a Redis URL');
+  return {
+    databaseUrl, redisUrl, host: env.API_HOST, port,
+    appOrigin: origin.origin, cookieSecure: env.COOKIE_SECURE === 'true',
+  };
 }

@@ -65,3 +65,16 @@ export interface ThreadInput { title: string; body: string }
 export interface ReplyInput { body: string }
 export interface Credentials { username: string; password: string }
 export interface ApiError { statusCode: number; message: string | string[]; error?: string }
+export interface SeckillStatus {
+  campaignId: string;
+  steamAppid: number;
+  gameName: string | null;
+  capacity: number;
+  remaining: number;
+  claimed: boolean;
+  claimedCode: string | null;
+}
+export interface SeckillClaimResult {
+  status: 'claimed' | 'already_claimed' | 'sold_out';
+  code: string | null;
+}

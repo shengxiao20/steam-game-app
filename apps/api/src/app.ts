@@ -11,6 +11,7 @@ import { Database, DatabaseModule } from './database';
 import { AuthModule } from './auth/auth.module';
 import { GamesModule } from './games/games.module';
 import { ForumModule } from './forum/forum.module';
+import { SeckillModule } from './seckill/seckill.module';
 
 @Global()
 @Module({})
@@ -38,7 +39,7 @@ class HealthController {
 
 export async function createApp(config: AppConfig): Promise<NestExpressApplication> {
   @Module({
-    imports: [ConfigModule.register(config), DatabaseModule, AuthModule, GamesModule, ForumModule,
+    imports: [ConfigModule.register(config), DatabaseModule, AuthModule, GamesModule, ForumModule, SeckillModule,
       ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }])],
     controllers: [HealthController],
     providers: [{ provide: APP_GUARD, useClass: OriginGuard }, { provide: APP_GUARD, useClass: ThrottlerGuard }],
