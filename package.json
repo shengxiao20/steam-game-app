@@ -18,6 +18,7 @@
     "db:index": "node --env-file=.env scripts/migrate.mjs 002_game_indexes",
     "db:seckill": "node --env-file=.env scripts/apply-seckill.mjs",
     "test:seckill": "npm run build:api && node --env-file=.env --test --test-concurrency=1 tests/seckill.test.mjs",
+    "test:redis": "npm run build:api && node --env-file=.env --test --test-concurrency=1 tests/redis-features.test.mjs",
     "bench:seckill": "npm run build:api && node --env-file=.env scripts/benchmark-seckill.mjs",
     "db:replace": "python3 -m scripts.replace_games",
     "db:reviews": "python3 -m scripts.import_reviews",

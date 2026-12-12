@@ -32,10 +32,12 @@ interface GenreGroup { id: number; name: string; ids: number[] }
 @Injectable()
 export class GamesService {
   constructor(private readonly db: Database) {}
+
   async exists(appid: number): Promise<void> {
     const rows = await this.db.query('SELECT steam_appid FROM steam_forum.games WHERE steam_appid = $1', [appid]);
     if (!rows[0]) throw new NotFoundException('游戏不存在');
   }
+
   async filters(): Promise<Filters> {
     const [genres, platforms] = await Promise.all([
       this.genreGroups(),
@@ -43,6 +45,7 @@ export class GamesService {
     ]);
     return { genres, platforms };
   }
+
   private async genreGroups(): Promise<GenreGroup[]> {
     const rows = await this.db.query<{ id: number; name: string }>('SELECT id::integer, name FROM steam_forum.genres');
     const groups = new Map<string, GenreGroup>();
@@ -60,6 +63,7 @@ export class GamesService {
     for (const group of result) group.ids.sort((a, b) => a - b);
     return result.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
   }
+
   async list(input: GameQueryDto): Promise<Page<Game>> {
     const conditions: string[] = [];
     const values: unknown[] = [];
@@ -69,7 +73,7 @@ export class GamesService {
       conditions.push(`g.name ILIKE ${bind(`%${literal}%`)} ESCAPE E'\\\\'`);
     }
     if (input.genre?.length) {
-      const groups = await this.genreGroups();
+      const groups = (await this.filters()).genres;
       const groupById = new Map(groups.flatMap(group => group.ids.map(id => [id, group] as const)));
       const selected = new Set([...new Set(input.genre)].map(id => groupById.get(id)?.id ?? id));
       for (const id of selected) {
@@ -93,6 +97,7 @@ export class GamesService {
       ORDER BY ${order}, g.steam_appid ASC`, values);
     return { items, total: count!.total, page: input.page, limit: input.limit };
   }
+
   async detail(appid: number): Promise<GameDetail> {
     const rows = await this.db.query<GameDetail>(`SELECT ${GAME_FIELDS},
       g.achievement_count AS "achievementCount", g.metacritic_score AS "metacriticScore",

@@ -1,121 +1,163 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { CONFIG, type AppConfig } from '../config';
 import { Database } from '../database';
-import { RedisConnectionService } from './redis-connection.service';
+import { RedisIdWorker } from '../redis/redis-id-worker';
+import { RedisService } from '../redis/redis.service';
 import {
   SECKILL_CAMPAIGN_ID,
-  SECKILL_CAPACITY,
   seckillRedisKeys,
   type SeckillClaimResult,
   type SeckillInventoryState,
+  type SeckillRedisKeys,
 } from './seckill.constants';
+import { SeckillOrderConsumer } from './seckill-order.consumer';
 
-const INITIALIZE_SCRIPT = `
-if redis.call('EXISTS', KEYS[3]) == 1 then
+const INIT_SCRIPT = `
+if redis.call('EXISTS', KEYS[4]) == 1 then
   return 0
 end
-if redis.call('EXISTS', KEYS[1]) == 1 or redis.call('EXISTS', KEYS[2]) == 1 then
-  return redis.error_reply('seckill keys exist without an initialization marker')
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+local unclaimedCount = tonumber(ARGV[1])
+if unclaimedCount > 0 then
+  redis.call('RPUSH', KEYS[1], unpack(ARGV, 2, 1 + unclaimedCount))
 end
-for i = 1, #ARGV do
-  redis.call('RPUSH', KEYS[1], ARGV[i])
+local claimedStart = 2 + unclaimedCount
+local idx = claimedStart
+while idx + 2 <= #ARGV do
+  redis.call('HSET', KEYS[2], ARGV[idx], ARGV[idx + 1])
+  if ARGV[idx + 2] ~= '' then
+    redis.call('HSET', KEYS[3], ARGV[idx], ARGV[idx + 2])
+  end
+  idx = idx + 3
 end
-redis.call('SET', KEYS[3], 'ready')
-return #ARGV
+redis.call('SET', KEYS[4], '1')
+return 1
 `;
 
 const CLAIM_SCRIPT = `
-local previous = redis.call('HGET', KEYS[2], ARGV[1])
-if previous then
-  return {2, previous}
+local existing = redis.call('HGET', KEYS[2], ARGV[1])
+if existing then
+  local existingOrder = redis.call('HGET', KEYS[3], ARGV[1]) or ''
+  return {2, existing, existingOrder}
 end
 local code = redis.call('RPOP', KEYS[1])
 if not code then
-  return {0, ''}
+  return {0, '', ''}
 end
 redis.call('HSET', KEYS[2], ARGV[1], code)
-return {1, code}
+redis.call('HSET', KEYS[3], ARGV[1], ARGV[2])
+redis.call('XADD', KEYS[4], '*', 'orderId', ARGV[2], 'campaignId', ARGV[3], 'userId', ARGV[1], 'code', code)
+return {1, code, ARGV[2]}
 `;
 
 const STATE_SCRIPT = `
-local code = redis.call('HGET', KEYS[2], ARGV[1])
-return {redis.call('LLEN', KEYS[1]), code or ''}
+local remaining = redis.call('LLEN', KEYS[1])
+local claimed = redis.call('HGET', KEYS[2], ARGV[1])
+local orderId = redis.call('HGET', KEYS[3], ARGV[1])
+return {remaining, claimed or '', orderId or ''}
 `;
 
-interface CampaignCodes {
-  capacity: number;
-  total_codes: number;
-  claimed_codes: number;
-  codes: string[];
+interface CodeRow {
+  code: string;
+  claimed_by: string | null;
+  order_id: string | null;
 }
 
 @Injectable()
 export class RedisSeckillStore {
-  private readonly keys: ReturnType<typeof seckillRedisKeys>;
-  private initialization: Promise<void> | null = null;
+  private readonly keys: SeckillRedisKeys;
+  private initPromise: Promise<void> | null = null;
 
   constructor(
-    private readonly redis: RedisConnectionService,
+    private readonly redis: RedisService,
+    private readonly idWorker: RedisIdWorker,
+    private readonly consumer: SeckillOrderConsumer,
     private readonly db: Database,
     @Inject(CONFIG) config: AppConfig,
   ) {
     this.keys = seckillRedisKeys(config.databaseUrl);
   }
 
-  async claim(userId: string): Promise<SeckillClaimResult> {
-    await this.ensureInitialized();
-    const result = await this.redis.eval(CLAIM_SCRIPT, [this.keys.pool, this.keys.claims], [userId]) as Array<number | string>;
-    const code = result[1] ? String(result[1]) : null;
-    switch (Number(result[0])) {
-      case 1: return { status: 'claimed', code };
-      case 2: return { status: 'already_claimed', code };
-      case 0: return { status: 'sold_out', code: null };
-      default: throw new Error('Redis returned an invalid seckill claim result');
+  getKeys(): SeckillRedisKeys {
+    return this.keys;
+  }
+
+  async ensureInitialized(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = this.initialize().finally(() => {
+        this.initPromise = null;
+      });
     }
+    await this.initPromise;
   }
 
   async state(userId: string): Promise<SeckillInventoryState> {
     await this.ensureInitialized();
-    const result = await this.redis.eval(STATE_SCRIPT, [this.keys.pool, this.keys.claims], [userId]) as Array<number | string>;
-    if (result.length !== 2) throw new Error('Redis returned an invalid seckill state');
-    const remaining = Number(result[0]);
-    if (!Number.isInteger(remaining) || remaining < 0 || remaining > SECKILL_CAPACITY) {
-      throw new Error('Redis returned an invalid seckill inventory count');
-    }
-    return { remaining, claimedCode: result[1] ? String(result[1]) : null };
+    const [remaining, claimedCode, orderId] = await this.redis.eval(
+      STATE_SCRIPT,
+      [this.keys.pool, this.keys.claims, this.keys.orders],
+      [userId],
+    ) as [number, string, string];
+    return {
+      remaining: Number(remaining),
+      claimedCode: claimedCode || null,
+      orderId: orderId || null,
+    };
   }
 
-  private async ensureInitialized(): Promise<void> {
-    if (this.initialization) return this.initialization;
-    const created = (async () => {
-      const rows = await this.db.query<CampaignCodes>(
-        `SELECT campaign.capacity,
-                count(code.code)::int AS total_codes,
-                count(code.code) FILTER (WHERE code.claimed_by IS NOT NULL)::int AS claimed_codes,
-                COALESCE(array_agg(code.code ORDER BY code.code)
-                  FILTER (WHERE code.code IS NOT NULL), ARRAY[]::text[]) AS codes
-         FROM steam_forum.seckill_campaigns AS campaign
-         LEFT JOIN steam_forum.seckill_codes AS code ON code.campaign_id = campaign.id
-         WHERE campaign.id = $1
-         GROUP BY campaign.id`,
-        [SECKILL_CAMPAIGN_ID],
-      );
-      const campaign = rows[0];
-      if (!campaign) throw new NotFoundException('秒杀活动不存在');
-      if (campaign.capacity !== SECKILL_CAPACITY || campaign.total_codes !== SECKILL_CAPACITY
-          || campaign.claimed_codes !== 0 || campaign.codes.length !== SECKILL_CAPACITY) {
-        throw new Error('PostgreSQL seckill catalog does not match the Redis campaign inventory');
+  async claim(userId: string): Promise<SeckillClaimResult> {
+    await this.ensureInitialized();
+    const orderId = await this.idWorker.nextId('seckill');
+    const [statusCode, code, resultOrderId] = await this.redis.eval(
+      CLAIM_SCRIPT,
+      [this.keys.pool, this.keys.claims, this.keys.orders, this.keys.stream],
+      [userId, orderId, SECKILL_CAMPAIGN_ID],
+    ) as [number, string, string];
+    if (statusCode === 1) return { status: 'claimed', code, orderId: resultOrderId || null };
+    if (statusCode === 2) return { status: 'already_claimed', code, orderId: resultOrderId || null };
+    return { status: 'sold_out', code: null, orderId: null };
+  }
+
+  async drainAsyncOrders(timeoutMs = 5000): Promise<void> {
+    await this.consumer.drain(timeoutMs);
+  }
+
+  async resetForBenchmark(): Promise<void> {
+    await this.consumer.stop();
+    await this.redis.deleteKeys([
+      this.keys.pool,
+      this.keys.claims,
+      this.keys.orders,
+      this.keys.ready,
+      this.keys.stream,
+    ]);
+    await this.ensureInitialized();
+  }
+
+  private async initialize(): Promise<void> {
+    const rows = await this.db.query<CodeRow>(
+      `SELECT c.code, c.claimed_by, o.id::text AS order_id
+       FROM steam_forum.seckill_codes AS c
+       LEFT JOIN steam_forum.seckill_orders AS o
+         ON o.campaign_id = c.campaign_id AND o.code = c.code
+       WHERE c.campaign_id = $1
+       ORDER BY c.code DESC`,
+      [SECKILL_CAMPAIGN_ID],
+    );
+    const unclaimedCodes: string[] = [];
+    const claimedTriples: string[] = [];
+    for (const row of rows) {
+      if (row.claimed_by === null) {
+        unclaimedCodes.push(row.code);
+      } else {
+        claimedTriples.push(row.claimed_by, row.code, row.order_id ?? '');
       }
-      await this.redis.eval(
-        INITIALIZE_SCRIPT,
-        [this.keys.pool, this.keys.claims, this.keys.ready],
-        campaign.codes,
-      );
-    })();
-    this.initialization = created.catch((error: unknown) => {
-      this.initialization = null;
-      throw error;
-    });
-    await this.initialization;
+    }
+    await this.redis.eval(
+      INIT_SCRIPT,
+      [this.keys.pool, this.keys.claims, this.keys.orders, this.keys.ready],
+      [String(unclaimedCodes.length), ...unclaimedCodes, ...claimedTriples],
+    );
+    await this.consumer.ensureStarted();
   }
 }

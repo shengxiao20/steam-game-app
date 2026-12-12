@@ -37,9 +37,8 @@ htmlcov/
 /data/backups/
 
 # Generated benchmark results and database fingerprint
-/benchmarks/**/*.json
-/benchmarks/**/*.csv
-/docs/dataset-fingerprint.json
+/benchmarks/*
+!/benchmarks/*.md
 
 # Runtime and temporary files
 *.log
