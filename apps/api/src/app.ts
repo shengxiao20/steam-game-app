@@ -8,7 +8,10 @@ import helmet from 'helmet';
 import type { Request, Response, NextFunction } from 'express';
 import { CONFIG, type AppConfig } from './config';
 import { Database, DatabaseModule } from './database';
+import { RedisModule } from './redis/redis.module';
+import { RedisService } from './redis/redis.service';
 import { AuthModule } from './auth/auth.module';
+import { SessionRefreshGuard } from './auth/auth.guards';
 import { GamesModule } from './games/games.module';
 import { ForumModule } from './forum/forum.module';
 import { SeckillModule } from './seckill/seckill.module';
@@ -33,16 +36,31 @@ class OriginGuard implements CanActivate {
 }
 @Controller('health')
 class HealthController {
-  constructor(private readonly db: Database) {}
-  @Get() async health() { await this.db.query('SELECT 1'); return { status: 'ok' }; }
+  constructor(private readonly db: Database, private readonly redis: RedisService) {}
+  @Get() async health() {
+    await Promise.all([this.db.query('SELECT 1'), this.redis.ping()]);
+    return { status: 'ok', postgres: 'ok', redis: 'ok' };
+  }
 }
 
 export async function createApp(config: AppConfig): Promise<NestExpressApplication> {
   @Module({
-    imports: [ConfigModule.register(config), DatabaseModule, AuthModule, GamesModule, ForumModule, SeckillModule,
-      ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }])],
+    imports: [
+      ConfigModule.register(config),
+      DatabaseModule,
+      RedisModule,
+      AuthModule,
+      GamesModule,
+      ForumModule,
+      SeckillModule,
+      ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
+    ],
     controllers: [HealthController],
-    providers: [{ provide: APP_GUARD, useClass: OriginGuard }, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+    providers: [
+      { provide: APP_GUARD, useClass: OriginGuard },
+      { provide: APP_GUARD, useClass: ThrottlerGuard },
+      { provide: APP_GUARD, useClass: SessionRefreshGuard },
+    ],
   })
   class AppModule {}
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });

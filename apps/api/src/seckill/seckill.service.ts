@@ -47,6 +47,7 @@ export class SeckillService {
       capacity: campaign.capacity,
       remaining: inventory.remaining,
       claimedCode: inventory.claimedCode,
+      orderId: inventory.orderId,
       claimed: inventory.claimedCode !== null,
     };
   }

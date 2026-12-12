@@ -73,8 +73,10 @@ export interface SeckillStatus {
   remaining: number;
   claimed: boolean;
   claimedCode: string | null;
+  orderId: string | null;
 }
 export interface SeckillClaimResult {
   status: 'claimed' | 'already_claimed' | 'sold_out';
   code: string | null;
+  orderId: string | null;
 }

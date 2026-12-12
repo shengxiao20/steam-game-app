@@ -9,36 +9,43 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is required');
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const migrationPath = join(projectRoot, 'data', '007_seckill.sql');
-const sql = await readFile(migrationPath, 'utf8');
-const checksum = createHash('sha256').update(sql).digest('hex');
-const client = new Client({ connectionString: databaseUrl });
+const migrations = [
+  { version: '007_seckill', file: join(projectRoot, 'data', '007_seckill.sql') },
+  { version: '008_seckill_orders', file: join(projectRoot, 'data', '008_seckill_orders.sql') },
+];
 
+const client = new Client({ connectionString: databaseUrl });
 await client.connect();
 try {
-  await client.query('BEGIN');
-  const applied = await client.query(
-    'SELECT sha256 FROM steam_forum.schema_migrations WHERE version = $1',
-    ['007_seckill'],
-  );
-  if (applied.rows[0]) {
-    if (applied.rows[0].sha256 !== checksum) {
-      throw new Error('Migration 007_seckill checksum does not match the applied file');
+  for (const migration of migrations) {
+    const sql = await readFile(migration.file, 'utf8');
+    const checksum = createHash('sha256').update(sql).digest('hex');
+    await client.query('BEGIN');
+    try {
+      const applied = await client.query(
+        'SELECT sha256 FROM steam_forum.schema_migrations WHERE version = $1',
+        [migration.version],
+      );
+      if (applied.rows[0]) {
+        if (applied.rows[0].sha256 !== checksum) {
+          throw new Error(`Migration ${migration.version} checksum does not match the applied file`);
+        }
+        await client.query('COMMIT');
+        console.log(`Migration ${migration.version} is already applied.`);
+      } else {
+        await client.query(sql);
+        await client.query(
+          'INSERT INTO steam_forum.schema_migrations (version, sha256) VALUES ($1, $2)',
+          [migration.version, checksum],
+        );
+        await client.query('COMMIT');
+        console.log(`Applied migration ${migration.version}.`);
+      }
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     }
-    await client.query('COMMIT');
-    console.log('Migration 007_seckill is already applied.');
-  } else {
-    await client.query(sql);
-    await client.query(
-      'INSERT INTO steam_forum.schema_migrations (version, sha256) VALUES ($1, $2)',
-      ['007_seckill', checksum],
-    );
-    await client.query('COMMIT');
-    console.log('Applied migration 007_seckill.');
   }
-} catch (error) {
-  await client.query('ROLLBACK');
-  throw error;
 } finally {
   await client.end();
 }

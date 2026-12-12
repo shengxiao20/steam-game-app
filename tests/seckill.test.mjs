@@ -10,8 +10,11 @@ import pg from 'pg';
 const require = createRequire(import.meta.url);
 const { createApp } = require('../apps/api/dist/app.js');
 const { readConfig } = require('../apps/api/dist/config.js');
-const { RedisConnectionService } = require('../apps/api/dist/seckill/redis-connection.service.js');
+const { RedisService } = require('../apps/api/dist/redis/redis.service.js');
+const { redisKeyNamespace } = require('../apps/api/dist/redis/redis.constants.js');
+const { RedisIdWorker } = require('../apps/api/dist/redis/redis-id-worker.js');
 const { RedisSeckillStore } = require('../apps/api/dist/seckill/redis-seckill.store.js');
+const { SeckillOrderConsumer } = require('../apps/api/dist/seckill/seckill-order.consumer.js');
 const { PostgresSeckillStore } = require('../apps/api/dist/seckill/postgres-seckill.store.js');
 const { seckillRedisKeys } = require('../apps/api/dist/seckill/seckill.constants.js');
 const { Client } = pg;
@@ -24,8 +27,10 @@ const testUserIds = Array.from({ length: 64 }, () => randomUUID());
 let db;
 let app;
 let apiOrigin;
-let redisKeys;
+let keys;
+let redisDataKeys;
 let registeredCookie;
+let registeredUserId;
 let createdSchema = false;
 
 function configForTest() {
@@ -56,6 +61,7 @@ before(async () => {
   const schemaSql = await readFile(join(root, 'data/schema.sql'), 'utf8');
   const forumSql = await readFile(join(root, 'data/001_forum.sql'), 'utf8');
   const seckillSql = await readFile(join(root, 'data/007_seckill.sql'), 'utf8');
+  const seckillOrdersSql = await readFile(join(root, 'data/008_seckill_orders.sql'), 'utf8');
   await db.query(schemaSql);
   createdSchema = true;
   await db.query(forumSql);
@@ -74,6 +80,7 @@ before(async () => {
     [batchId],
   );
   await db.query(seckillSql);
+  await db.query(seckillOrdersSql);
   const userRows = testUserIds.map((id, index) => `($${index * 2 + 1}::uuid, $${index * 2 + 2}, 'test-hash')`).join(',');
   const userValues = testUserIds.flatMap((id, index) => [id, `seckill_test_${String(index).padStart(3, '0')}`]);
   await db.query(`INSERT INTO steam_forum.users (id, username, password_hash) VALUES ${userRows}`, userValues);
@@ -82,8 +89,11 @@ before(async () => {
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address();
   apiOrigin = `http://127.0.0.1:${address.port}/api`;
-  redisKeys = Object.values(seckillRedisKeys(testDatabaseUrl));
-  await app.get(RedisConnectionService).deleteKeys(redisKeys);
+  keys = seckillRedisKeys(testDatabaseUrl);
+  redisDataKeys = [keys.pool, keys.claims, keys.orders, keys.ready, keys.stream];
+  const redis = app.get(RedisService);
+  await redis.deleteKeys(redisDataKeys);
+  await redis.deleteByPattern(`${redisKeyNamespace(testDatabaseUrl)}:*`);
 
   const username = `seckill_web_${randomUUID().replaceAll('-', '').slice(0, 8)}`;
   const response = await fetch(`${apiOrigin}/auth/register`, {
@@ -97,11 +107,15 @@ before(async () => {
   registeredCookie = cookie.split(';', 1)[0];
   const session = await response.json();
   assert.ok(session.user?.id);
+  registeredUserId = session.user.id;
 });
 
 after(async () => {
   if (app) {
-    if (redisKeys) await app.get(RedisConnectionService).deleteKeys(redisKeys);
+    const redis = app.get(RedisService);
+    await app.get(SeckillOrderConsumer).stop();
+    if (redisDataKeys) await redis.deleteKeys(redisDataKeys);
+    await redis.deleteByPattern(`${redisKeyNamespace(testDatabaseUrl)}:*`);
     await app.close();
   }
   if (db) {
@@ -110,7 +124,7 @@ after(async () => {
   }
 });
 
-test('Redis API keeps claims authenticated, idempotent, unique, and capped at 20', async () => {
+test('Redis API keeps claims authenticated, idempotent, unique, capped at 20, and asynchronously persists orders to PostgreSQL', async () => {
   const unauthenticated = await fetch(`${apiOrigin}/seckill`);
   assert.equal(unauthenticated.status, 401);
   const unauthenticatedClaim = await fetch(`${apiOrigin}/seckill/claim`, {
@@ -127,17 +141,22 @@ test('Redis API keeps claims authenticated, idempotent, unique, and capped at 20
   assert.equal(initialState.capacity, 20);
   assert.equal(initialState.remaining, 20);
   assert.equal(initialState.claimed, false);
+  assert.equal(initialState.orderId, null);
 
   const firstResponse = await fetch(`${apiOrigin}/seckill/claim`, { method: 'POST', headers });
   assert.equal(firstResponse.status, 200);
   const first = await firstResponse.json();
   assert.equal(first.status, 'claimed');
   assert.match(first.code, /^MOCK-STEAM-730-\d{3}$/);
+  assert.match(first.orderId, /^\d+$/);
+  const parsedFirstId = RedisIdWorker.parseId(first.orderId);
+  assert.ok(parsedFirstId.sequence >= 1n);
 
   const duplicateResponse = await fetch(`${apiOrigin}/seckill/claim`, { method: 'POST', headers });
   const duplicate = await duplicateResponse.json();
   assert.equal(duplicate.status, 'already_claimed');
   assert.equal(duplicate.code, first.code);
+  assert.equal(duplicate.orderId, first.orderId);
 
   const redisStore = app.get(RedisSeckillStore);
   const sharedUserId = testUserIds[0];
@@ -145,21 +164,113 @@ test('Redis API keeps claims authenticated, idempotent, unique, and capped at 20
   assert.equal(duplicateRace.filter(result => result.status === 'claimed').length, 1);
   assert.equal(duplicateRace.filter(result => result.status === 'already_claimed').length, 19);
   assert.equal(new Set(duplicateRace.map(result => result.code)).size, 1);
+  assert.equal(new Set(duplicateRace.map(result => result.orderId)).size, 1);
 
   const otherClaims = await Promise.all(testUserIds.slice(1, 25).map(id => redisStore.claim(id)));
   assert.equal(otherClaims.filter(result => result.status === 'claimed').length, 18);
   assert.equal(otherClaims.filter(result => result.status === 'sold_out').length, 6);
   const codes = [first.code, ...duplicateRace.map(result => result.code), ...otherClaims.map(result => result.code).filter(Boolean)];
   assert.equal(new Set(codes).size, 20);
+  const orderIds = [first.orderId, ...duplicateRace.map(result => result.orderId), ...otherClaims.map(result => result.orderId).filter(Boolean)];
+  assert.equal(new Set(orderIds).size, 20);
+
+  // Wait for Redis Stream consumer group to persist all 20 claims into PostgreSQL.
+  await redisStore.drainAsyncOrders(5000);
+
+  const persistedCodes = await db.query(
+    'SELECT count(*)::int AS claimed FROM steam_forum.seckill_codes WHERE campaign_id = $1 AND claimed_by IS NOT NULL',
+    [campaignId],
+  );
+  assert.equal(persistedCodes.rows[0].claimed, 20);
+
+  const persistedOrders = await db.query(
+    'SELECT id::text AS id, user_id, code FROM steam_forum.seckill_orders WHERE campaign_id = $1',
+    [campaignId],
+  );
+  assert.equal(persistedOrders.rows.length, 20);
+  const webOrder = persistedOrders.rows.find(row => row.user_id === registeredUserId);
+  assert.ok(webOrder);
+  assert.equal(webOrder.id, first.orderId);
+  assert.equal(webOrder.code, first.code);
+
+  const pendingAfterDrain = await app.get(RedisService).xpendingSummary(keys.stream, keys.group);
+  assert.equal(pendingAfterDrain, 0);
 
   const finalResponse = await fetch(`${apiOrigin}/seckill`, { headers });
   const finalState = await finalResponse.json();
   assert.equal(finalState.remaining, 0);
   assert.equal(finalState.claimedCode, first.code);
+  assert.equal(finalState.orderId, first.orderId);
   assert.equal(finalState.claimed, true);
+
+  // Cold-start recovery: wiping Redis keys reloads claimed state from PostgreSQL without overselling.
+  await app.get(SeckillOrderConsumer).stop();
+  await app.get(RedisService).deleteKeys(redisDataKeys);
+  const recoveredState = await redisStore.state(registeredUserId);
+  assert.equal(recoveredState.remaining, 0);
+  assert.equal(recoveredState.claimedCode, first.code);
+  assert.equal(recoveredState.orderId, first.orderId);
+  const lateAttempt = await redisStore.claim(testUserIds[29]);
+  assert.equal(lateAttempt.status, 'sold_out');
+});
+
+test('Redis Stream consumer recovers unacknowledged messages from Pending-List', async () => {
+  const consumer = app.get(SeckillOrderConsumer);
+  const redis = app.get(RedisService);
+  const idWorker = app.get(RedisIdWorker);
+  await consumer.stop();
+  await redis.deleteKeys(redisDataKeys);
+  await db.query('DELETE FROM steam_forum.seckill_orders WHERE campaign_id = $1', [campaignId]);
+  await db.query(
+    'UPDATE steam_forum.seckill_codes SET claimed_by = NULL, claimed_at = NULL WHERE campaign_id = $1',
+    [campaignId],
+  );
+
+  // Create consumer group, enqueue an order message, and deliver it to this consumer WITHOUT XACK.
+  await redis.xgroupCreate(keys.stream, keys.group, '0');
+  const pendingOrderId = await idWorker.nextId('seckill');
+  const pendingUserId = testUserIds[28];
+  const pendingCode = 'MOCK-STEAM-730-001';
+  await redis.eval(
+    "return redis.call('XADD', KEYS[1], '*', 'orderId', ARGV[1], 'campaignId', ARGV[2], 'userId', ARGV[3], 'code', ARGV[4])",
+    [keys.stream],
+    [pendingOrderId, campaignId, pendingUserId, pendingCode],
+  );
+  const manualReader = redis.createBlockingClient();
+  await manualReader.connect();
+  try {
+    await manualReader.xreadgroup(
+      'GROUP',
+      keys.group,
+      consumer.getConsumerName(),
+      'COUNT',
+      1,
+      'STREAMS',
+      keys.stream,
+      '>',
+    );
+  } finally {
+    redis.releaseBlockingClient(manualReader);
+  }
+
+  assert.equal(await redis.xpendingSummary(keys.stream, keys.group), 1);
+
+  const recoveredCount = await consumer.processPendingOnce();
+  assert.equal(recoveredCount, 1);
+  assert.equal(await redis.xpendingSummary(keys.stream, keys.group), 0);
+
+  const orderRow = await db.query(
+    'SELECT id::text AS id, user_id, code FROM steam_forum.seckill_orders WHERE id = $1',
+    [pendingOrderId],
+  );
+  assert.equal(orderRow.rows.length, 1);
+  assert.equal(orderRow.rows[0].user_id, pendingUserId);
+  assert.equal(orderRow.rows[0].code, pendingCode);
 });
 
 test('PostgreSQL serializes stock allocation and enforces one code per user', async () => {
+  await app.get(SeckillOrderConsumer).stop();
+  await db.query('DELETE FROM steam_forum.seckill_orders WHERE campaign_id = $1', [campaignId]);
   await db.query(
     'UPDATE steam_forum.seckill_codes SET claimed_by = NULL, claimed_at = NULL WHERE campaign_id = $1',
     [campaignId],

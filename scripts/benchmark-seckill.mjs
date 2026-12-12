@@ -10,7 +10,7 @@ import pg from 'pg';
 const require = createRequire(import.meta.url);
 const { createApp } = require('../apps/api/dist/app.js');
 const { readConfig } = require('../apps/api/dist/config.js');
-const { RedisConnectionService } = require('../apps/api/dist/seckill/redis-connection.service.js');
+const { RedisService } = require('../apps/api/dist/redis/redis.service.js');
 const { RedisSeckillStore } = require('../apps/api/dist/seckill/redis-seckill.store.js');
 const { PostgresSeckillStore } = require('../apps/api/dist/seckill/postgres-seckill.store.js');
 const { seckillRedisKeys } = require('../apps/api/dist/seckill/seckill.constants.js');
@@ -25,7 +25,10 @@ const virtualUsers = 100;
 const attemptsPerUser = 20;
 const rounds = 5;
 const userIds = Array.from({ length: virtualUsers }, () => randomUUID());
-const redisKeys = testDatabaseUrl ? Object.values(seckillRedisKeys(testDatabaseUrl)) : [];
+const seckillKeys = testDatabaseUrl ? seckillRedisKeys(testDatabaseUrl) : null;
+const redisKeys = seckillKeys
+  ? [seckillKeys.pool, seckillKeys.claims, seckillKeys.orders, seckillKeys.ready, seckillKeys.stream]
+  : [];
 let db;
 let createdSchema = false;
 let postgresVersion = '';
@@ -59,6 +62,7 @@ async function initializeDatabase() {
   const schemaSql = await readFile(join(root, 'data/schema.sql'), 'utf8');
   const forumSql = await readFile(join(root, 'data/001_forum.sql'), 'utf8');
   const seckillSql = await readFile(join(root, 'data/007_seckill.sql'), 'utf8');
+  const seckillOrdersSql = await readFile(join(root, 'data/008_seckill_orders.sql'), 'utf8');
   createdSchema = true;
   await db.query(schemaSql);
   await db.query(forumSql);
@@ -77,6 +81,7 @@ async function initializeDatabase() {
     [batchId],
   );
   await db.query(seckillSql);
+  await db.query(seckillOrdersSql);
   const userRows = userIds.map((_, index) => `($${index * 2 + 1}::uuid, $${index * 2 + 2}, 'benchmark-hash')`).join(',');
   const values = userIds.flatMap((id, index) => [id, `seckill_bench_${String(index).padStart(3, '0')}`]);
   await db.query(`INSERT INTO steam_forum.users (id, username, password_hash) VALUES ${userRows}`, values);
@@ -90,8 +95,9 @@ function percentile(values, percentage) {
 async function measure(backend) {
   const app = await createApp(configuration());
   try {
-    const redis = app.get(RedisConnectionService);
+    const redis = app.get(RedisService);
     await redis.deleteKeys(redisKeys);
+    await db.query('DELETE FROM steam_forum.seckill_orders WHERE campaign_id = $1', [campaignId]);
     await db.query(
       'UPDATE steam_forum.seckill_codes SET claimed_by = NULL, claimed_at = NULL WHERE campaign_id = $1',
       [campaignId],
@@ -117,6 +123,9 @@ async function measure(backend) {
       }
     }));
     const elapsedMs = performance.now() - start;
+    if (backend === 'redis') {
+      await store.drainAsyncOrders(5000);
+    }
     const finalStatus = await store.state(userIds[0]);
     if (finalStatus.remaining !== 0) throw new Error(`${backend} ended with ${finalStatus.remaining} slots remaining`);
     if (outcomes.claimed !== 20) throw new Error(`${backend} issued ${outcomes.claimed} codes instead of 20`);
@@ -131,7 +140,7 @@ async function measure(backend) {
       errors: 0,
     };
   } finally {
-    await app.get(RedisConnectionService).deleteKeys(redisKeys);
+    await app.get(RedisService).deleteKeys(redisKeys);
     await app.close();
   }
 }
@@ -159,7 +168,7 @@ try {
   const redisP95 = median(redis.map(result => result.p95Ms));
   const redisInfo = String(await (async () => {
     const app = await createApp(configuration());
-    try { return await app.get(RedisConnectionService).eval("return redis.call('INFO', 'server')", []); }
+    try { return await app.get(RedisService).eval("return redis.call('INFO', 'server')", []); }
     finally { await app.close(); }
   })());
   redisVersion = redisInfo.match(/redis_version:([^\r\n]+)/)?.[1] ?? redisVersion;
