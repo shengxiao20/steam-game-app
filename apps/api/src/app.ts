@@ -12,6 +12,7 @@ import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
 import { AuthModule } from './auth/auth.module';
 import { SessionRefreshGuard } from './auth/auth.guards';
+import { LibraryModule } from './library/library.module';
 import { GamesModule } from './games/games.module';
 import { ForumModule } from './forum/forum.module';
 import { SeckillModule } from './seckill/seckill.module';
@@ -51,6 +52,7 @@ export async function createApp(config: AppConfig): Promise<NestExpressApplicati
       RedisModule,
       AuthModule,
       GamesModule,
+      LibraryModule,
       ForumModule,
       SeckillModule,
       ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
