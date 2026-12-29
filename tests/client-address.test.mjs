@@ -28,7 +28,9 @@ function get(options) {
 
 test('development proxy preserves socket IP for queued requests and replaces forged headers', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'steam-client-ip-'));
-  const socketPath = join(directory, 'worker.sock');
+  const socketPath = process.platform === 'win32'
+    ? '\\\\.\\pipe\\steam-client-ip-' + process.pid
+    : join(directory, 'worker.sock');
   const servers = [];
   let releaseReady;
   const ready = new Promise(resolve => { releaseReady = resolve; });

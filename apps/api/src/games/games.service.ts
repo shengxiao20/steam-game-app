@@ -3,7 +3,7 @@ import type { Filters, Game, GameDetail, Page } from '@steam-forum/contracts';
 import { Database } from '../database';
 import type { GameQueryDto } from '../common/dto';
 
-const GAME_FIELDS = `g.steam_appid AS "steamAppid", g.name, g.is_released AS "isReleased",
+export const GAME_FIELDS = `g.steam_appid AS "steamAppid", g.name, g.is_released AS "isReleased",
   to_char(g.release_date, 'YYYY-MM-DD') AS "releaseDate", g.is_free AS "isFree",
   g.source_price AS "sourcePrice", g.source_price_currency AS "sourcePriceCurrency",
   g.price_status AS "priceStatus", s.total_reviews AS "totalReviews",
