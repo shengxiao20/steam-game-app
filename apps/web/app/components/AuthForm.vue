@@ -3,6 +3,7 @@ import type { Session } from '@steam-forum/contracts';
 const props = defineProps<{ mode: 'login' | 'register' }>();
 const { user } = useAuth();
 const { pending, message, execute } = useAction();
+const route = useRoute();
 const username = ref('');
 const password = ref('');
 const label = computed(() => props.mode === 'login' ? '登录' : '创建账号');
@@ -11,7 +12,7 @@ async function submit() {
     const session = await $fetch<Session>(`/api/auth/${props.mode}`, { method: 'POST', body: { username: username.value, password: password.value } });
     if (!session.user) throw new Error('Authentication response is missing the user');
     user.value = session.user;
-    await navigateTo('/');
+    await navigateTo(route.query.next === 'library' ? '/library' : '/');
   });
 }
 </script>
