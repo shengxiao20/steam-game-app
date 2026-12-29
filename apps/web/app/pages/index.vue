@@ -2,6 +2,7 @@
 import type { Filters, Game, Page } from '@steam-forum/contracts';
 import { formatCount, queryValue } from '~/utils/format';
 const route = useRoute();
+const { user } = useAuth();
 useHead({ title: '游戏目录 · Game Commons' });
 const fields = reactive({ search: '', genre: [] as string[], platform: '', free: '', sort: 'reviews' });
 watch(() => route.query, (query) => {
@@ -41,7 +42,8 @@ async function changePage(page: number) { await navigateTo({ path: '/', query: {
     <div class="section-heading"><h2>游戏列表</h2><span v-if="games" class="muted">{{ formatCount(games.total) }} 个匹配结果</span></div>
     <AsyncPanel :pending="pending" :error="error" @retry="refresh()">
       <template v-if="games">
-        <div v-if="games.items.length" class="game-grid">
+        <LibraryGrid v-if="user && games.items.length" :key="user.id" :games="games.items" />
+        <div v-else-if="games.items.length" class="game-grid">
           <GameCard v-for="game in games.items" :key="game.steamAppid" :game="game" />
         </div>
         <div v-else class="empty-state">暂无匹配游戏</div>
