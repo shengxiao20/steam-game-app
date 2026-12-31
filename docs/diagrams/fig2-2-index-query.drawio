@@ -1,0 +1,142 @@
+<mxfile host="app.diagrams.net" modified="2026-12-31T08:05:00.000Z" agent="pi-drawio-tam" version="24.7.0" type="device">
+  <diagram id="fig2-2-index-query" name="PostgreSQL Index &amp; Deferred Join Principle">
+    <mxGraphModel dx="1440" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1440" pageHeight="920" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="PostgreSQL 多类型索引查询建模（B-Tree / pg_trgm GIN）与延迟关联分页原理图" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Arial;fontSize=18;fontStyle=1;fontColor=#111111;" vertex="1" parent="1">
+          <mxGeometry x="160" y="16" width="1120" height="34" as="geometry" />
+        </mxCell>
+
+        <!-- Part A: B-Tree Composite Index -->
+        <mxCell id="area_btree" value="A. 复合 B-Tree 索引有序扫描（消除大表 Filesort，如 steam_review_popularity_idx / games_release_appid_idx）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8F1FA;strokeColor=#2B5B84;dashed=1;strokeWidth=1.2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontFamily=Arial;fontSize=12;fontStyle=1;fontColor=#1B3A57;" vertex="1" parent="1">
+          <mxGeometry x="30" y="66" width="670" height="410" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_query" value="&lt;b&gt;排序分页 SQL&lt;/b&gt;&lt;br/&gt;ORDER BY total_reviews DESC, steam_appid ASC LIMIT 10" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B3A57;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_btree">
+          <mxGeometry x="145" y="42" width="380" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_root" value="&lt;b&gt;B-Tree 根节点（Root）&lt;/b&gt;&lt;br/&gt;索引键：(total_reviews DESC, steam_appid ASC)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_btree">
+          <mxGeometry x="175" y="122" width="320" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_b1" value="&lt;b&gt;高热分支&lt;/b&gt;&lt;br/&gt;reviews ≥ 50,000" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1B3A57;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_btree">
+          <mxGeometry x="30" y="210" width="180" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_b2" value="&lt;b&gt;中热分支&lt;/b&gt;&lt;br/&gt;1,000 ~ 49,999" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#888888;strokeWidth=1.2;fontFamily=Arial;fontSize=11;fontColor=#555555;" vertex="1" parent="area_btree">
+          <mxGeometry x="245" y="210" width="180" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_b3" value="&lt;b&gt;长尾分支&lt;/b&gt;&lt;br/&gt;reviews &amp;lt; 1,000" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#888888;strokeWidth=1.2;fontFamily=Arial;fontSize=11;fontColor=#555555;" vertex="1" parent="area_btree">
+          <mxGeometry x="460" y="210" width="180" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_l1" value="&lt;b&gt;有序叶子页 L1（命中）&lt;/b&gt;&lt;br/&gt;(8.4M, 730) → (1.9M, 570) → ...&lt;br/&gt;顺链直接取前 10 条（实测 0.133 ms）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDF7ED;strokeColor=#2E7D32;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_btree">
+          <mxGeometry x="30" y="302" width="290" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="bt_l2" value="&lt;b&gt;后续叶子页 L2 … Ln（无需扫描）&lt;/b&gt;&lt;br/&gt;LIMIT 提前终止，跳过 151,165 行&lt;br/&gt;零临时排序（No External Merge Sort）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#888888;dashed=1;strokeWidth=1.2;fontFamily=Arial;fontSize=11;fontColor=#555555;" vertex="1" parent="area_btree">
+          <mxGeometry x="360" y="302" width="280" height="78" as="geometry" />
+        </mxCell>
+
+        <mxCell id="be1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1B3A57;strokeWidth=1.4;endArrow=classic;endFill=1;" edge="1" parent="area_btree" source="bt_query" target="bt_root">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1B3A57;strokeWidth=1.6;endArrow=classic;endFill=1;" edge="1" parent="area_btree" source="bt_root" target="bt_b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#999999;strokeWidth=1.1;endArrow=classic;endFill=1;" edge="1" parent="area_btree" source="bt_root" target="bt_b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#999999;strokeWidth=1.1;endArrow=classic;endFill=1;" edge="1" parent="area_btree" source="bt_root" target="bt_b3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2E7D32;strokeWidth=1.6;endArrow=classic;endFill=1;" edge="1" parent="area_btree" source="bt_b1" target="bt_l1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be6" value="双向链表" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;strokeWidth=1.2;startArrow=classic;startFill=1;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;labelBackgroundColor=#E8F1FA;" edge="1" parent="area_btree" source="bt_l1" target="bt_l2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Part B: pg_trgm GIN Index -->
+        <mxCell id="area_gin" value="B. pg_trgm GIN 三元组倒排索引（加速左模糊 ILIKE '%keyword%'，games_name_trgm_idx）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFF8E1;strokeColor=#E65100;dashed=1;strokeWidth=1.2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontFamily=Arial;fontSize=12;fontStyle=1;fontColor=#BF360C;" vertex="1" parent="1">
+          <mxGeometry x="730" y="66" width="680" height="410" as="geometry" />
+        </mxCell>
+        <mxCell id="gin_q" value="&lt;b&gt;左模糊搜索 SQL&lt;/b&gt;&lt;br/&gt;WHERE g.name ILIKE '%Counter%'（普通 B-Tree 失效）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#BF360C;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_gin">
+          <mxGeometry x="150" y="42" width="380" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="gin_split" value="&lt;b&gt;3-gram 切词（大小写归一）&lt;/b&gt;&lt;br/&gt;'counter' → { &quot;cou&quot;, &quot;oun&quot;, &quot;unt&quot;, &quot;nte&quot;, &quot;ter&quot; }" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_gin">
+          <mxGeometry x="150" y="122" width="380" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="gin_post" value="&lt;b&gt;GIN 倒排链表（Posting Lists）&lt;/b&gt;&lt;br/&gt;&quot;cou&quot; → [TID 12, 88, 730, ...]&lt;br/&gt;&quot;oun&quot; → [TID 51, 88, 730, ...]&lt;br/&gt;&quot;ter&quot; → [TID 88, 219, 730, ...]" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;align=left;spacingLeft=10;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_gin">
+          <mxGeometry x="30" y="206" width="280" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="gin_bmp" value="&lt;b&gt;Bitmap Index Scan（位图求交）&lt;/b&gt;&lt;br/&gt;多条链表按位 AND 交集&lt;br/&gt;151,175 行 → 骤降至 &lt;b&gt;95 条&lt;/b&gt;候选&lt;br/&gt;（无匹配词直接返回 0 行 · 53.8×）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDF7ED;strokeColor=#2E7D32;strokeWidth=1.8;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_gin">
+          <mxGeometry x="370" y="206" width="280" height="86" as="geometry" />
+        </mxCell>
+        <mxCell id="gin_heap" value="&lt;b&gt;Bitmap Heap Scan + Recheck&lt;/b&gt;&lt;br/&gt;仅回表读取 95 条候选页并复核 ILIKE（吞吐提升 &lt;b&gt;28.2×&lt;/b&gt;）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E7D32;strokeWidth=1.5;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="area_gin">
+          <mxGeometry x="30" y="324" width="380" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="gin_note" value="&lt;b&gt;适用边界提示&lt;/b&gt;&lt;br/&gt;• &quot;te&quot;(2 字符)：无法生成 3-gram，退回 Seq Scan&lt;br/&gt;• &quot;the&quot;(19,575 行)：回表成本高，仅 3.6×" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=12;fillColor=#FFFDE7;strokeColor=#999999;align=left;spacingLeft=8;fontFamily=Arial;fontSize=10;fontColor=#333333;" vertex="1" parent="area_gin">
+          <mxGeometry x="430" y="316" width="220" height="74" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ge1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#BF360C;strokeWidth=1.4;endArrow=classic;endFill=1;" edge="1" parent="area_gin" source="gin_q" target="gin_split">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ge2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#333333;strokeWidth=1.4;endArrow=classic;endFill=1;" edge="1" parent="area_gin" source="gin_split" target="gin_post">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ge3" value="AND" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2E7D32;strokeWidth=1.6;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontStyle=1;labelBackgroundColor=#FFF8E1;" edge="1" parent="area_gin" source="gin_post" target="gin_bmp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ge4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2E7D32;strokeWidth=1.6;endArrow=classic;endFill=1;exitX=0.5;exitY=1;entryX=0.75;entryY=0;" edge="1" parent="area_gin" source="gin_bmp" target="gin_heap">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Part C: Deferred Join Pagination -->
+        <mxCell id="area_defer" value="C. 延迟关联分页（WITH page_keys AS MATERIALIZED）两阶段执行机制对比" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F5F5F5;strokeColor=#666666;dashed=1;strokeWidth=1.2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontFamily=Arial;fontSize=12;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="30" y="510" width="1380" height="360" as="geometry" />
+        </mxCell>
+
+        <!-- Traditional deep pagination -->
+        <mxCell id="trad_box" value="传统深分页（OFFSET 2000 LIMIT 24）— 无效宽行回表" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFEBEE;strokeColor=#C62828;strokeWidth=1.2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#B71C1C;" vertex="1" parent="area_defer">
+          <mxGeometry x="20" y="42" width="1340" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="tr1" value="&lt;b&gt;1. 扫描前 2,024 行完整宽记录&lt;/b&gt;&lt;br/&gt;games + stats 全部展示字段（名称/封面/价格/评价）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C62828;strokeWidth=1.3;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="trad_box">
+          <mxGeometry x="24" y="38" width="380" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="tr2" value="&lt;b&gt;2. 内存中对 2,024 条宽记录排序&lt;/b&gt;&lt;br/&gt;单行宽、内存占用大、I/O 浪费严重" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C62828;strokeWidth=1.3;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="trad_box">
+          <mxGeometry x="490" y="38" width="340" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="tr3" value="&lt;b&gt;3. 丢弃前 2,000 条，仅返回 24 条&lt;/b&gt;&lt;br/&gt;前 2,000 次主表回表全部作废" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C62828;strokeWidth=1.3;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="trad_box">
+          <mxGeometry x="920" y="38" width="390" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="te1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#C62828;strokeWidth=1.4;endArrow=classic;endFill=1;" edge="1" parent="trad_box" source="tr1" target="tr2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="te2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#C62828;strokeWidth=1.4;endArrow=classic;endFill=1;" edge="1" parent="trad_box" source="tr2" target="tr3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Deferred join pagination -->
+        <mxCell id="def_box" value="本项目延迟关联分页（games.service.ts：WITH page_keys AS MATERIALIZED）— 先定位 24 个主键，再精准回表" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#EDF7ED;strokeColor=#2E7D32;strokeWidth=1.2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontFamily=Arial;fontSize=11;fontStyle=1;fontColor=#1B5E20;" vertex="1" parent="area_defer">
+          <mxGeometry x="20" y="182" width="1340" height="156" as="geometry" />
+        </mxCell>
+        <mxCell id="df1" value="&lt;b&gt;阶段 1：CTE 物化主键（仅查 4B 整数）&lt;/b&gt;&lt;br/&gt;SELECT g.steam_appid ... WHERE EXISTS(...)&lt;br/&gt;ORDER BY order_col, g.steam_appid&lt;br/&gt;LIMIT 24 OFFSET 2000" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E7D32;strokeWidth=1.6;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="def_box">
+          <mxGeometry x="24" y="40" width="380" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="df2" value="&lt;b&gt;page_keys（物化结果集）&lt;/b&gt;&lt;br/&gt;仅保留当前页 &lt;b&gt;24 个 steam_appid&lt;/b&gt;&lt;br/&gt;避免深分页阶段搬运宽字段" style="rounded=1;whiteSpace=wrap;html=1;arcSize=35;fillColor=#FFFFFF;strokeColor=#1B5E20;strokeWidth=1.6;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="def_box">
+          <mxGeometry x="490" y="48" width="340" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="df3" value="&lt;b&gt;阶段 2：主键精准回表（仅 24 次 PK Lookup）&lt;/b&gt;&lt;br/&gt;page_keys JOIN games USING(steam_appid)&lt;br/&gt;JOIN game_steam_review_stats USING(steam_appid)&lt;br/&gt;取出展示字段并保持页内稳定顺序" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E7D32;strokeWidth=1.6;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="def_box">
+          <mxGeometry x="920" y="40" width="390" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="de1" value="24 IDs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2E7D32;strokeWidth=1.6;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontStyle=1;labelBackgroundColor=#EDF7ED;" edge="1" parent="def_box" source="df1" target="df2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de2" value="PK JOIN" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#2E7D32;strokeWidth=1.6;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=10;fontStyle=1;labelBackgroundColor=#EDF7ED;" edge="1" parent="def_box" source="df2" target="df3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

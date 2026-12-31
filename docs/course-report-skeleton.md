@@ -25,11 +25,9 @@
 
 ## 摘要与关键词 ==🔴（胡浩轩）==
 
-- **摘要写作要点（约 250–300 字）**：
-  1. 背景：围绕 151,175 款真实 Steam 游戏数据集，构建集游戏检索、社区互动、个人游戏库及限量秒杀于一体的全栈应用。
-  2. 方法：以 PostgreSQL 承载规范化主存储与复杂多维检索，引入连接池、B-Tree/GIN/部分/双向复合索引与延迟关联分页；以 Redis 承载共享会话、缓存与高并发秒杀削峰（Lua + Stream）。
-  3. 结果：概括核心量化对比（查询吞吐最高提升 53.8×、秒杀吞吐提升 14.5× 且零超卖、索引读写开销权衡规律）。
-- **关键词**：数据库规范化；PostgreSQL；索引优化；Redis；高并发秒杀；读写性能权衡
+**摘要**：围绕 Kaggle 上 151,175 款真实 Steam 游戏数据集，本文设计并实现了集游戏多维检索、社区互动、个人游戏库与推荐系统及限量秒杀于一体的全栈应用，探究混合数据库架构下的建模与性能优化方法。系统以 PostgreSQL 为规范化主存储，综合应用连接池、B-Tree、`pg_trgm` GIN、部分索引、双向复合索引及延迟关联分页优化复杂检索；以 Redis 承载共享会话、版本化缓存及基于 Lua 原子脚本与 Stream 消费组的高并发秒杀削峰。5轮 × 100并发 × 2000 次请求压测结果表明：优化后模糊检索吞吐最高提升 53.8×；Redis 秒杀吞吐较数据库行锁方案最高提升 14.5× 且零超卖；索引读写对照实验进一步揭示了二级索引在加速查询的同时带来数据写入性能受限的权衡考虑。
+
+**关键词**：数据库规范化；PostgreSQL；索引优化；Redis；高并发秒杀；读写性能权衡
 
 ---
 
@@ -70,77 +68,176 @@
 > 对应题目要求 `2)`：根据 PJ 报告中选择数据集、问题应用场景，选取一种关系型数据库进行数据增删改查和分析的操作，并给出相应操作的 SQL 语句，以及优化方案，记录运行时间及其多种对比（用图表进行展示），并分析原因。
 
 ### 2.1 数据集与业务应用场景
-- **数据集**：真实 Steam 游戏目录与评论数据集（`data/steam_games.csv`、`data/steam_games_reviews.csv`），清洗入库 **151,175 款**游戏（原始记录 222,604 行），关联标签记录 118 万+ 行、分类记录 71 万+ 行。
-- **核心业务场景**：
-  1. 游戏目录多维筛选（按类型/平台/标签/价格）、实时模糊搜索（`ILIKE`）与排序分页；
-  2. 社区发帖、单层回复、软删除与管理员隐藏；
-  3. 个人游戏库管理（愿望单/已拥有/评分/浏览历史）与偏好推荐；
-  4. 限量 20 份兑换码的高并发秒杀落库。
+
+本系统依托来源于 Kaggle 的真实 Steam 游戏目录与用户评论数据集构建。原始数据共 222,604 行，存在多值文本挤在同一列、重复记录及字段缺失等问题；经清洗、去重与规范化拆分后，最终入库 **151,175 款**有效游戏，并衍生出 **1,181,474 行**游戏与标签关联记录（`game_tags`）及 **716,782 行**游戏与分类关联记录（`game_categories`），构成了一个规模适中、多对多关联密集的真实业务数据集。
+
+围绕该数据集，系统选取 **PostgreSQL 14** 作为关系型主数据库，支撑四类核心业务场景：
+1. **游戏目录多维检索与分页**：支持按类型、平台、标签及是否免费组合筛选，同时提供关键词模糊搜索以及按评价总数、好评率、发售日期排序翻页，属于典型的**高并发读多写少、多表关联密集**的查询场景；
+2. **游戏社区讨论与审核管理**：支持面向单款游戏的发帖、单层回复、作者软删除及管理员隐藏操作，对账号外键约束、状态完整性及高频可见性过滤提出较高要求；
+3. **个人游戏库管理与偏好推荐**：支持用户维护愿望单、已拥有记录、个人评分与浏览历史，并基于历史偏好实时聚合生成个性化推荐，需要兼顾**幂等写入、并发防覆盖与多维统计分析**；
+4. **限量兑换码秒杀最终落库**：面向限量 20 份免费游戏兑换码的抢购活动，负责最终订单持久化，并用数据库唯一约束为一人一单做最后一道防线。
 
 ### 2.2 数据库表结构设计与分域总览
-- **表规模说明**：`steam_forum` schema 经 `schema.sql` 与 `001`–`010` 增量迁移演进，当前共 **26 张表**（原 001–008 为 23 张表 / 51 个索引；009–010 新增 `user_games`、`user_ratings`、`user_game_history` 3 张表及 4 个业务索引，【待核对：用 `pg_indexes` 查询当前本地库准确生效索引总数】）。
-- **分域汇总表**：
-  - 原始导入与迁移域：`import_batches`、`raw_games`、`schema_migrations`
-  - 游戏核心与多对多字典域：`games`、`game_steam_review_stats`、`game_source_reviews` + 5 组字典/关联表
-  - 社区与账号域：`users`、`sessions`、`threads`、`replies`
-  - 个人游戏库域：`user_games`、`user_ratings`、`user_game_history`
-  - 秒杀活动与订单域：`seckill_campaigns`、`seckill_codes`、`seckill_orders`
-- **【图表占位 · 图 2-1】**：`steam_forum` 核心 ER 关系图（可直接引用或重绘 `data/database-er.svg`，补充个人游戏库 3 张表）。
+
+在关系型数据库设计中，若把所有业务数据混放在一张宽表里，不仅会产生大量重复存储，而且修改名称或扩展功能时极易引发数据不一致。本系统在 PostgreSQL 中独立建立 `steam_forum` Schema，共包含 **26 张表**与 **58 个生效索引**，涵盖主键、唯一约束、复合 B-Tree、反向关联、`pg_trgm` GIN 三元组及部分索引。
+
+按业务职责与数据生命周期，26 张表划分为原始导入与迁移、游戏核心与多对多字典、社区与账号、个人游戏库与偏好、秒杀活动与订单五大业务域，图 2-1 展示了它们之间的核心实体关系：
+
+![图 2-1 steam_forum 核心数据库分域 ER 关系图](diagrams/fig2-1-er.png)
+
+*图 2-1 `steam_forum` 核心数据库分域 ER 关系图（5 大业务域 · 26 张表 · 58 个索引）*
+
+---
 
 ### 2.3 核心增删改查（CRUD）与分析类 SQL 语句
-> 本节挑选项目真实业务 SQL，覆盖 **增（INSERT）、删（DELETE / 软删除）、改（UPDATE）、查（多维筛选/模糊搜索/分页）、分析（聚合统计/偏好推荐）** 五类，并简述每条语句的业务含义。
 
-1. **查询（多维筛选 + 避免行倍增）**：按类型与平台筛选游戏（`EXISTS` 替代多表直接 `JOIN`，摘自 `sql/queries.sql`）
-   ```sql
-   SELECT g.steam_appid, g.name, g.release_date
-   FROM steam_forum.games g
-   WHERE EXISTS (
-       SELECT 1 FROM steam_forum.game_genres gg
-       JOIN steam_forum.genres genre ON genre.id = gg.genre_id
-       WHERE gg.steam_appid = g.steam_appid AND genre.name = 'Action'
-   ) AND EXISTS (
-       SELECT 1 FROM steam_forum.game_platforms gp
-       JOIN steam_forum.platforms platform ON platform.id = gp.platform_id
-       WHERE gp.steam_appid = g.steam_appid AND platform.name = 'linux'
-   )
-   ORDER BY g.steam_appid
-   LIMIT 10;
-   ```
-2. **查询（实时模糊搜索 + 延迟关联分页）**：从 `apps/api/src/games/games.service.ts` 摘录 `WITH page_keys AS MATERIALIZED (...)` 核心 SQL（【待补：贴出精简版 SQL】）。
-3. **新增与更新（UPSERT + 乐观锁版本控制）**：社区发帖 `INSERT INTO steam_forum.threads ...` 及个人游戏库 `INSERT INTO steam_forum.user_games ... ON CONFLICT (user_id, steam_appid) DO UPDATE ...`（配合 `users.library_version` 事务更新）。
-4. **删除（软删除 vs 物理删除）**：论坛帖子软删除 `UPDATE steam_forum.threads SET deleted_at = NOW() WHERE ...`（配合部分索引 `WHERE deleted_at IS NULL AND hidden_at IS NULL`）以及个人浏览历史清空 `DELETE FROM steam_forum.user_game_history WHERE user_id = $1`。
-5. **数据分析查询**：
-   - 热门高口碑游戏 Top 10 统计（`games JOIN game_steam_review_stats ORDER BY total_reviews DESC`）；
-   - 按游戏类型/年份统计游戏数量、免费占比与平均评分（`GROUP BY` + `COUNT` + `AVG` + `FILTER`）【待补：执行 `EXPLAIN ANALYZE` 并记录耗时】；
-   - 基于个人游戏库与标签权重的个性化推荐评分聚合查询（贝叶斯先验平滑：100 条、70% 好评先验）。
+围绕上述四大业务场景，本节选取五类代表性 SQL，并在本地 PostgreSQL 上通过 `EXPLAIN ANALYZE` 实测执行耗时。
+
+#### 1. 多维筛选：半连接 `EXISTS` 避免行倍增
+同时按多个多对多属性（如类型和平台）筛选游戏时，若直接把主表 `games` 与多张关联表做 `JOIN`，一款同时命中多个类型和平台的游戏会被排列组合成多行重复记录，迫使外层额外做耗时的 `DISTINCT` 去重。半连接（`EXISTS`）只向关联表问一个“是否存在至少一条匹配记录”的是非题——命中第一条就立刻停手，既不放大结果集也无需去重。在本系统筛选 `Action` 类型且支持 `linux` 平台的游戏时，结合双向复合索引实测耗时仅 **0.150 ms**：
+
+```sql
+SELECT g.steam_appid, g.name, g.release_date
+FROM steam_forum.games g
+WHERE EXISTS (
+    SELECT 1 FROM steam_forum.game_genres gg
+    JOIN steam_forum.genres genre ON genre.id = gg.genre_id
+    WHERE gg.steam_appid = g.steam_appid AND genre.name = 'Action'
+) AND EXISTS (
+    SELECT 1 FROM steam_forum.game_platforms gp
+    JOIN steam_forum.platforms platform ON platform.id = gp.platform_id
+    WHERE gp.steam_appid = g.steam_appid AND platform.name = 'linux'
+)
+ORDER BY g.steam_appid
+LIMIT 10;
+```
+
+#### 2. 模糊搜索与分页：延迟关联分页
+传统深分页（如翻到第 100 页 `LIMIT 24 OFFSET 2000`）往往要先把前 2,024 行的完整展示字段全部捞出排序，再扔掉前 2,000 行，白白搬运大量无用数据。**延迟关联分页**把查询拆成两步，先用物化公用表表达式（`WITH page_keys AS MATERIALIZED`）只筛出当前页的 24 个整型主键 `steam_appid`，外层再拿这 24 个主键回表取完整字段。在目录页搜索关键词 `Counter` 并按评价数排序分页时，实测单次耗时 **12.556 ms**：
+
+```sql
+WITH page_keys AS MATERIALIZED (
+    SELECT g.steam_appid
+    FROM steam_forum.games g
+    JOIN steam_forum.game_steam_review_stats s ON s.steam_appid = g.steam_appid
+    WHERE g.name ILIKE '%Counter%'
+    ORDER BY s.total_reviews DESC, g.steam_appid ASC
+    LIMIT 24 OFFSET 0
+)
+SELECT g.steam_appid, g.name, g.release_date, s.total_reviews, s.positive_percentage
+FROM page_keys p
+JOIN steam_forum.games g ON g.steam_appid = p.steam_appid
+JOIN steam_forum.game_steam_review_stats s ON s.steam_appid = p.steam_appid
+ORDER BY s.total_reviews DESC, g.steam_appid ASC;
+```
+
+#### 3. 新增与更新：`UPSERT` 幂等写入与乐观锁控制
+若先查询记录是否存在再决定插入或更新，并发请求下容易冲突；**`UPSERT`（`INSERT ... ON CONFLICT DO UPDATE`）把“不存在则新增、已存在则更新”合成一条原子语句，天然保证幂等。为避免用户多标签页同时修改导致后提交悄悄覆盖先提交，系统配合**乐观锁**：写入前校验记录版本号，一致才提交并递增版本号，否则返回 `409` 冲突。个人游戏库更新愿望单、游玩进度与收藏状态即采用此写法：
+
+```sql
+INSERT INTO steam_forum.user_games AS old
+    (user_id, steam_appid, library_status, play_status, is_favorite, personal_note, version, completed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $4 = 'completed' THEN now() END)
+ON CONFLICT (user_id, steam_appid) DO UPDATE SET
+    library_status = excluded.library_status,
+    play_status    = excluded.play_status,
+    is_favorite    = excluded.is_favorite,
+    personal_note  = excluded.personal_note,
+    version        = excluded.version,
+    updated_at     = now(),
+    completed_at   = CASE WHEN excluded.play_status = 'completed'
+                          THEN coalesce(old.completed_at, now()) END;
+```
+
+#### 4. 删除：社区软删除与历史记录物理删除
+**软删除**不真正移除数据行，而是写入 `deleted_at` 删除时间以保留审核与溯源记录；为了防止已删数据堆积拖慢日常查询，系统在帖子表上只对“未删除且未隐藏”的行建立部分索引，让已删帖子自动移出活跃目录。而个人浏览历史无需长期审计，用户清空时直接执行**物理删除**释放空间：
+
+```sql
+-- 社区帖子软删除（保留记录，自动移出活跃部分索引）
+UPDATE steam_forum.threads
+SET deleted_at = NOW(), updated_at = NOW()
+WHERE id = $1 AND author_id = $2 AND deleted_at IS NULL;
+
+-- 个人浏览历史物理清空
+DELETE FROM steam_forum.user_game_history WHERE user_id = $1;
+```
+
+#### 5. 数据分析与推荐聚合查询
+- **热门高口碑游戏 Top 10**：按评价总数降序关联主表与统计表，直接沿复合 B-Tree 索引顺序取前 10 条，跳过全表排序，实测仅 **0.133 ms**。
+- **按游戏类型全量聚合分析**：用 `GROUP BY` 分组并配合条件聚合 `COUNT(*) FILTER (WHERE g.is_free)`，一次扫描同时算出各类型游戏数量、免费占比与平均好评率。执行时 PostgreSQL 自动开启双进程并行哈希连接与并行聚合，实测总耗时 **165.892 ms**，得到全库真实分布（表 2-1）：
+
+```sql
+SELECT genre.name AS genre_name,
+       COUNT(*)::int AS game_count,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE g.is_free) / COUNT(*), 1) AS free_pct,
+       ROUND(AVG(s.positive_percentage)::numeric, 1) AS avg_positive_pct
+FROM steam_forum.games g
+JOIN steam_forum.game_steam_review_stats s ON s.steam_appid = g.steam_appid
+JOIN steam_forum.game_genres gg ON gg.steam_appid = g.steam_appid
+JOIN steam_forum.genres genre ON genre.id = gg.genre_id
+GROUP BY genre.name
+ORDER BY game_count DESC
+LIMIT 8;
+```
+
+| 游戏类型（`genre_name`） | 游戏数量 | 免费游戏占比（%） | 平均好评率（%） |
+| --- | ---: | ---: | ---: |
+| Indie | 101,573 | 13.4 | 76.5 |
+| Casual | 64,196 | 13.6 | 76.7 |
+| Action | 55,698 | 14.4 | 75.2 |
+| Adventure | 53,870 | 13.1 | 75.6 |
+| Simulation | 31,975 | 11.8 | 71.7 |
+| Strategy | 29,602 | 13.5 | 74.2 |
+| RPG | 25,782 | 14.8 | 74.5 |
+| Free To Play | 15,485 | 97.2 | 75.9 |
+
+*表 2-1 基于 151,175 款真实 Steam 游戏的 Top 8 类型统计分析结果（实测耗时 165.892 ms）*
+
+- **贝叶斯平滑个性化推荐**：若直接按好评率排序，仅有 1 条好评的小众游戏会拿到 100% 好评并排在前面。**贝叶斯先验平滑**的做法是在真实评价中人为混入“100 条评价、70% 好评”的基准先验，即通过 `(positive_reviews + 70) / (total_reviews + 100.0)` 压低小样本虚高分数；本系统在此基础上叠加用户对类型、标签和开发商的历史偏好权重，输出 Top 48 推荐列表。
+
+---
 
 ### 2.4 优化方案设计与多组运行时间对比
-- **四项核心优化手段**：
-  1. **连接池复用（`pg.Pool`，max=10）**：消除高并发下 TCP/认证/后端进程反复创建销毁的抖动。
-  2. **多类型组合索引体系**：
-     - 复合 B-Tree 索引（`steam_review_popularity_idx`、`games_release_appid_idx`、`games_name_appid_idx`）消除大表排序；
-     - `pg_trgm` GIN 三元组倒排索引（`games_name_trgm_idx`）加速左模糊 `ILIKE '%keyword%'`；
-     - 双向复合索引（5 组多对多表正向主键 + 反向 `_reverse_idx`）兼顾正向详情与反向筛选；
-     - 部分索引（Partial Index，如 `threads_game_idx`、`user_games_favorites_idx`、`seckill_codes_available_idx`）缩小索引体积。
-  3. **延迟关联分页（`WITH page_keys AS MATERIALIZED`）**：先在索引中拿到 24 个主键，再回表拉取完整字段，避免深分页无效回表。
-  4. **查询重写**：用 `EXISTS` 替代多对多 `JOIN + DISTINCT`，用独立 `ARRAY(SELECT ...)` 避免详情查询结果集笛卡尔膨胀。
 
-- **三组对照实验数据**（100 并发 × 2,000 请求/组，0 错误，151,175 行真实数据，数据来源：项目 `README.md` / `benchmarks/pool-strategies-rerun-20261126.md`，【待核对是否需用最新环境重跑】）：
+针对 151,175 行目录表的并发检索与翻页瓶颈，系统从连接管理、索引体系、分页路径与查询结构四个层面协同优化：
+
+1. **连接池复用（上限 10 个连接）**：每来一个请求就临时建连再关闭，会反复消耗网络握手、身份认证与数据库进程创建开销。连接池预先维护一组长连接循环复用，并将上限设为 10（匹配数据库机器的 CPU 核心数），既消除建连抖动，又防止过多并发连接互抢 CPU。
+2. **多类型组合索引体系**：
+   - **复合 B-Tree 索引**：B-Tree 叶子节点天然按键值有序相连。在评价数、发售日期与游戏名上建复合 B-Tree 索引后，排序翻页直接顺着叶子链表取前 N 条，彻底省掉大表临时排序；
+   - **`pg_trgm` GIN 三元组倒排索引**：普通 B-Tree 只认开头前缀，遇到两边带百分号的模糊搜索 `ILIKE '%Counter%'` 会失效退回全表扫描。GIN 索引把游戏名每 3 个连续字符切成片段建倒排表，查询时对多个片段的行号链表求交集，瞬间把候选范围从 15 万行压缩到几十行；
+   - **双向复合索引**：复合索引遵循“最左前缀”规则，仅靠主键 `(steam_appid, tag_id)` 只能快速“由游戏查标签”。为 5 组多对多关联表补建反向索引 `(tag_id, steam_appid)` 后，“由标签筛游戏”同样秒出；
+   - **部分索引**：建索引时加 `WHERE` 条件，只给活跃或高频关心的小部分数据编目录。系统对可见帖子/回复、用户收藏游戏和未领取兑换码均使用部分索引，有效减小了索引体积与写入开销。
+3. **延迟关联分页**：两阶段先查 24 个主键再回表取完整字段，减少深分页的无效数据搬运。
+4. **查询结构重写**：多维筛选用 `EXISTS` 替代多表直连去重；游戏详情页用彼此独立的子查询数组分别汇总标签、类型与开发商，避免多表拼接导致结果重复放大。
+
+图 2-2 直观展示了复合 B-Tree 有序扫描、`pg_trgm` GIN 三元组位图交集以及延迟关联分页的执行原理：
+
+![图 2-2 PostgreSQL 多类型索引查询建模与延迟关联分页原理图](diagrams/fig2-2-index-query.png)
+
+*图 2-2 PostgreSQL 复合 B-Tree / `pg_trgm` GIN 索引查询建模与延迟关联分页原理图*
+
+#### 多组对照压测结果与原因分析
+
+为量化验证优化收益，我们在 151,175 行真实 `games` 表上开展了三组并发压测（**100 并发 × 2,000 请求/组，全程 0 错误**）：**方案 A** 每次查询单独建连且无二级索引；**方案 B** 启用 10 连接池但无二级索引；**方案 C** 同时启用 10 连接池与复合 B-Tree、`pg_trgm` GIN 索引。结果见表 2-2 与图 2-3：
 
 | 搜索场景（`ILIKE '%词%'`） | 命中行数 | A：无连接池 req/s（P95） | B：10 连接池 req/s（P95） | C：连接池 + 002 索引 req/s（P95） | C vs A 吞吐提升 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `Counter`（精确模糊） | 95 | 96.3（1278.6 ms） | 108.6（963.0 ms） | **2,718.3（31.6 ms）** | **28.2×**（P95 降 97.5%） |
 | `zzzzzzzzzz`（无匹配） | 0 | 97.7（1282.8 ms） | 101.0（1030.8 ms） | **5,255.7（23.9 ms）** | **53.8×**（P95 降 98.1%） |
-| `the`（高频宽匹配） | 19,575 | 131.7（1024.9 ms） | 168.7（753.7 ms） | **478.8（312.4 ms）** | **3.6×** |
+| `the`（高频宽匹配） | 19,575 | 131.7（1024.9 ms） | 168.7（753.7 ms） | **478.8（312.4 ms）** | **3.6×**（P95 降 69.5%） |
 | `te`（仅 2 字符边界对照） | 24,830 | 129.8（1044.1 ms） | 168.1（730.7 ms） | 168.4（727.2 ms） | **1.3×**（退回顺序扫描） |
 
-- **【图表占位 · 图 2-2】**：三种方案在 4 类搜索场景下的吞吐量（req/s）分组柱状图。
-- **【图表占位 · 图 2-3】**：三种方案在 4 类搜索场景下的 P95 响应延迟（ms）对比图（建议对数坐标或双子图）。
-- **原因深度分析**：
-  - 为什么 B 比 A 稳步提升 3.4%–29.5%、P95 降 20%–30%？（连接复用减少建连排队，但底层仍是全表 `Seq Scan`）。
-  - 为什么 C 在 `Counter` / `zzzzzzzzzz` 上暴涨几十倍？（GIN 倒排位图交集直接过滤到 0–97 条候选，单次查询 0.865 ms）。
-  - 为什么 `the` 提升幅度回落到 3.6×？（命中近 2 万行，回表与排序开销占主导）。
-  - 为什么 `te` 几乎无加速？（`pg_trgm` 按 3 字符切片，2 字符无法生成有效 trigram，优化器退回 `Seq Scan`——借此说明**索引不是银弹，必须认清适用边界**）。
+*表 2-2 三种方案在 4 类模糊搜索场景下的吞吐量与 P95 响应延迟对照（100 并发 × 2,000 请求/组）*
+
+![图 2-3 PostgreSQL 模糊搜索三组方案性能对照](diagrams/fig2-3-benchmark-comparison.png)
+
+*图 2-3 PostgreSQL 模糊搜索三组方案吞吐量与 P95 响应延迟对照图*
+
+从实验数据可以总结出四条清晰的规律：
+1. **只加连接池（B vs A）带来稳定但有限的提升**：连接复用省掉了频繁建连排队的消耗，但没有索引时每次查询仍需逐行扫完 15 万条记录，核心扫描瓶颈尚未解除。
+2. **精准词与无匹配词（`Counter` / `zzzzzzzzzz`）实现 28.2× 与 53.8× 爆发式提速**：GIN 索引对多个 3 字符倒排链表求交集后，直接把候选集压到 95 行甚至 0 行（无匹配时几乎无需回表），P95 延迟从 1 秒多骤降至二三十毫秒（下降 97.5%–98.1%）。
+3. **高频宽匹配词（`the`）加速回落至 3.6×**：虽然走上了索引，但该词命中近 2 万行（占全表 12.9%），后续回表取数据与排序的工作量很大，稀释了索引定位省下的时间。
+4. **2 字符短词（`te`）几乎无加速（168.1 → 168.4 req/s）**：因为 `pg_trgm` 按 3 字符切片，2 个字符切不出有效三元组，优化器只能放弃索引退回全表扫描。这组边界对照直观说明：**任何索引都有适用边界，必须结合查询区分度与底层原理合理选型**。
 
 ---
 
@@ -244,9 +341,5 @@
 
 > 对应题目要求 `3)`：列出参考文献（以下为参考格式占位，定稿时按 GB/T 7714 统一编号并在正文中标注文内引用 `[1]`、`[2]` 等）。
 
-1. 王珊, 萨师煊. 数据库系统概论（第 5 版）[M]. 北京: 高等教育出版社, 2014.
-2. Abraham Silberschatz, Henry F. Korth, S. Sudarshan. Database System Concepts (7th Edition) [M]. McGraw-Hill Education, 2019.
-3. PostgreSQL Global Development Group. PostgreSQL 14 Documentation: Indexes, pg_trgm, and Concurrency Control [EB/OL]. https://www.postgresql.org/docs/14/
-4. Redis Ltd. Redis Documentation: Data Types, Lua Scripting, and Redis Streams [EB/OL]. https://redis.io/docs/
-5. Martin Kleppmann. Designing Data-Intensive Applications [M]. O'Reilly Media, 2017.
-6. 【待补充：1–2 篇关于 HTAP、NewSQL 或向量数据库 / `pgvector` 的中文或英文论文/技术文档】
+1. 数据集来源：https://www.kaggle.com/datasets/hubertsidorowicz/steam-games-dataset-daily-updates?select=steam_games_reviews.csv
+
