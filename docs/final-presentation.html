@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>steam-game-app · 第六组 技术架构与性能全景看板（16:9）</title>
+  <style>
+    :root {
+      --bg-outer: #06090f;
+      --bg-slide: #0b1019;
+      --bg-card: #121926;
+      --bg-sub: #0e1420;
+      --border: #222e42;
+      --text-1: #f8fafc;
+      --text-2: #cbd5e1;
+      --text-3: #94a3b8;
+      --indigo: #818cf8;
+      --indigo-soft: #a5b4fc;
+      --emerald: #34d399;
+      --emerald-bg: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-bg: rgba(251, 191, 36, 0.14);
+      --rose: #fb7185;
+      --rose-bg: rgba(251, 113, 133, 0.14);
+      --cyan: #38bdf8;
+      --cyan-bg: rgba(56, 189, 248, 0.14);
+      --purple: #c084fc;
+      --purple-bg: rgba(192, 132, 252, 0.15);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-outer);
+      color: var(--text-1);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .stage {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .slide {
+      width: 1920px;
+      height: 1080px;
+      min-width: 1920px;
+      min-height: 1080px;
+      flex-shrink: 0;
+      background:
+        radial-gradient(920px 380px at 12% 0%, rgba(129, 140, 248, 0.14), transparent 65%),
+        radial-gradient(880px 420px at 88% 100%, rgba(56, 189, 248, 0.10), transparent 65%),
+        var(--bg-slide);
+      padding: 24px 32px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transform-origin: center center;
+      border: 1px solid #1b2436;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75);
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, rgba(129, 140, 248, 0.28), rgba(56, 189, 248, 0.18));
+      border: 1px solid rgba(165, 180, 252, 0.45);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 11px;
+      flex-shrink: 0;
+    }
+
+    .brand-icon span {
+      border: 2px solid var(--indigo-soft);
+      border-radius: 3px;
+    }
+
+    .title-wrap h1 {
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      line-height: 1.12;
+    }
+
+    .pill-group {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--indigo-soft);
+      background: rgba(129, 140, 248, 0.16);
+      border: 1px solid rgba(165, 180, 252, 0.38);
+      padding: 3px 12px;
+      border-radius: 999px;
+    }
+
+    .title-wrap p {
+      margin-top: 5px;
+      font-size: 15.5px;
+      color: var(--text-3);
+    }
+
+    .hero-kpis {
+      display: flex;
+      gap: 12px;
+    }
+
+    .hero-kpi {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 16px;
+      min-width: 152px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hero-kpi .v {
+      font-size: 24px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+
+    .hero-kpi .l {
+      font-size: 12.5px;
+      color: var(--text-3);
+      margin-top: 3px;
+    }
+
+    /* Main 2x2 Grid */
+    .grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .module-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 22px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .module-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3.5px;
+      background: var(--accent-color);
+    }
+
+    .q1 { --accent-color: #34d399; }
+    .q2 { --accent-color: #fbbf24; }
+    .q3 { --accent-color: #38bdf8; }
+    .q4 { --accent-color: #c084fc; }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--text-1);
+    }
+
+    .q-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--accent-color);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .q-badge {
+      font-size: 13px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .q-badge.amber { color: var(--amber); background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.35); }
+    .q-badge.purple { color: var(--purple); background: var(--purple-bg); border-color: rgba(192, 132, 252, 0.35); }
+    .q-badge.emerald { color: var(--emerald); background: var(--emerald-bg); border-color: rgba(52, 211, 153, 0.35); }
+    .q-badge.cyan { color: var(--cyan); background: var(--cyan-bg); border-color: rgba(56, 189, 248, 0.35); }
+
+    .card-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 11px;
+    }
+
+    .panel {
+      background: var(--bg-sub);
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 11px 14px;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+
+    .panel-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--text-1);
+    }
+
+    .panel-sub {
+      font-size: 12.8px;
+      color: var(--text-3);
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: rgba(148, 163, 184, 0.14);
+      color: #e2e8f0;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 12.5px;
+    }
+
+    .c-good { color: var(--emerald); }
+    .c-warn { color: var(--amber); }
+    .c-bad { color: var(--rose); }
+    .c-cyan { color: var(--cyan); }
+    .c-indigo { color: var(--indigo-soft); }
+    .c-purple { color: var(--purple); }
+
+    /* Tables */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .data-table th {
+      text-align: left;
+      font-size: 12.4px;
+      font-weight: 600;
+      color: var(--text-3);
+      padding: 5px 8px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .data-table th.num, .data-table td.num { text-align: right; }
+
+    .data-table td {
+      padding: 6.5px 8px;
+      border-bottom: 1px solid rgba(34, 46, 66, 0.65);
+      color: var(--text-2);
+    }
+
+    .data-table tr:last-child td { border-bottom: none; }
+
+    .data-table .hi { color: var(--text-1); font-weight: 700; }
+
+    .tag {
+      display: inline-block;
+      padding: 1.5px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tag-good { background: var(--emerald-bg); color: var(--emerald); }
+    .tag-warn { background: var(--amber-bg); color: var(--amber); }
+    .tag-bad { background: var(--rose-bg); color: var(--rose); }
+    .tag-flat { background: rgba(148, 163, 184, 0.16); color: var(--text-2); }
+
+    /* Flow strips */
+    .flow {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: nowrap;
+      font-size: 13px;
+    }
+
+    .step-chip {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid #29364d;
+      color: var(--text-1);
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .step-chip.emerald { background: var(--emerald-bg); border-color: rgba(52, 211, 153, 0.35); color: #d1fae5; }
+    .step-chip.purple { background: var(--purple-bg); border-color: rgba(192, 132, 252, 0.38); color: #f3e8ff; }
+
+    .arrow { color: var(--text-3); font-weight: 800; }
+
+    /* Callout Banner inside card */
+    .callout {
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+      border-radius: 10px;
+      padding: 9px 13px;
+      font-size: 13.8px;
+      line-height: 1.48;
+      color: var(--text-2);
+    }
+
+    .callout strong { color: var(--text-1); }
+
+    /* Seckill visual bar comparison */
+    .bar-compare {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 120px 1fr 225px;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bar-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-2);
+    }
+
+    .bar-track {
+      height: 24px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid #233046;
+      border-radius: 7px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      padding-left: 10px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #071018;
+      white-space: nowrap;
+    }
+
+    .bar-fill.pg { width: 10%; background: #64748b; color: #f8fafc; }
+    .bar-fill.redis { width: 100%; background: linear-gradient(90deg, #38bdf8, #34d399); }
+
+    .bar-stat {
+      text-align: right;
+      font-size: 13.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-2);
+    }
+
+    .bar-stat strong {
+      font-size: 16px;
+      color: var(--text-1);
+    }
+
+    /* Redis 7 keys compact grid */
+    .keys-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 10px;
+    }
+
+    .k-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid #1f2b3f;
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 12.8px;
+      color: var(--text-2);
+      line-height: 1.28;
+    }
+
+    .k-row.span2 { grid-column: span 2; }
+
+    .k-type {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--cyan-bg);
+      color: var(--cyan);
+      flex-shrink: 0;
+      min-width: 54px;
+      text-align: center;
+    }
+
+    /* Recommendation weights */
+    .score-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .score-pill {
+      font-size: 12.5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid #26334a;
+      color: var(--text-2);
+    }
+
+    .score-pill b { color: var(--text-1); }
+
+    .weight-bar {
+      display: flex;
+      height: 28px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #29364f;
+      margin: 7px 0 5px;
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+
+    .w-seg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #080d16;
+      white-space: nowrap;
+    }
+
+    .w-tag { width: 40%; background: #818cf8; }
+    .w-genre { width: 25%; background: #38bdf8; }
+    .w-dev { width: 15%; background: #34d399; }
+    .w-steam { width: 15%; background: #fbbf24; }
+    .w-plat { width: 5%; background: #f472b6; font-size: 11px; }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-3);
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <main class="slide" id="slide">
+      <!-- Top Poster Header -->
+      <header class="header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div class="title-wrap">
+            <h1>
+              steam-game-app
+              <span class="pill-group">第六组 · 完整技术汇报</span>
+            </h1>
+            <p>GAME COMMONS — PostgreSQL 读写索引权衡 · Redis 高并发限量秒杀 · 个人游戏库推荐引擎与版本号缓存一致性</p>
+          </div>
+        </div>
+
+        <div class="hero-kpis">
+          <div class="hero-kpi">
+            <span class="v c-indigo">151,175</span>
+            <span class="l">Steam 游戏目录总量</span>
+          </div>
+          <div class="hero-kpi">
+            <span class="v c-good">28.2×</span>
+            <span class="l">GIN 模糊搜索提速</span>
+          </div>
+          <div class="hero-kpi">
+            <span class="v c-cyan">14.5×</span>
+            <span class="l">Redis 秒杀吞吐提升</span>
+          </div>
+          <div class="hero-kpi">
+            <span class="v c-good">0 错 / 0 超卖</span>
+            <span class="l">100 并发压测零失误</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- 2x2 Dashboard Grid -->
+      <section class="grid">
+        <!-- Q1: SQL Read Optimization -->
+        <article class="module-card q1" data-module="read-opt">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="q-num">01</span>
+              SQL 查询性能优化（读路径）
+            </div>
+            <span class="q-badge emerald">静态连接池 + GIN / 复合 B-Tree</span>
+          </div>
+
+          <div class="card-body">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">1.1 按游戏名模糊搜索（100 并发 · 2,000 请求 · 0 错误）</span>
+                <span class="panel-sub"><code>pg_trgm</code> 3-gram 倒排 → 位图求交 (0.865ms) → 回表复核</span>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>搜索词（命中数）</th>
+                    <th class="num">A: 无池 req/s (P95)</th>
+                    <th class="num">B: 10连接池</th>
+                    <th class="num">C: 连接池+GIN</th>
+                    <th class="num">提速</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>Counter</code> (95)</td>
+                    <td class="num">96.3 (1278.6ms)</td>
+                    <td class="num">108.6 (963ms)</td>
+                    <td class="num hi c-good">2,718.3 (31.6ms)</td>
+                    <td class="num"><span class="tag tag-good">28.2×</span></td>
+                  </tr>
+                  <tr>
+                    <td><code>the</code> (19,575)</td>
+                    <td class="num">131.7 (1024.9ms)</td>
+                    <td class="num">168.7 (754ms)</td>
+                    <td class="num hi c-good">478.8 (312.4ms)</td>
+                    <td class="num"><span class="tag tag-good">3.6×</span></td>
+                  </tr>
+                  <tr>
+                    <td><code>te</code> 两字符 (24,830)</td>
+                    <td class="num">129.8 (1044.1ms)</td>
+                    <td class="num">168.1 (731ms)</td>
+                    <td class="num hi">168.4 (727.2ms)</td>
+                    <td class="num"><span class="tag tag-flat">无 3-gram</span></td>
+                  </tr>
+                  <tr>
+                    <td><code>zzzzzz</code> 无命中 (0)</td>
+                    <td class="num">97.7 (1282.8ms)</td>
+                    <td class="num">101.0 (1031ms)</td>
+                    <td class="num hi c-good">5,255.7 (23.9ms)</td>
+                    <td class="num"><span class="tag tag-good">53.8×</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">1.2 评论量 Top 5 热门游戏</span>
+                <span class="panel-sub"><code>steam_review_popularity_idx (total_reviews DESC, steam_appid)</code></span>
+              </div>
+              <div class="flow">
+                <span class="step-chip emerald">Index Only Scan</span>
+                <span class="arrow">→</span>
+                <span class="step-chip">只读 4 索引页 (Heap Fetches: 0)</span>
+                <span class="arrow">→</span>
+                <span class="step-chip">顺取前 5 ID (LIMIT 5)</span>
+                <span class="arrow">→</span>
+                <span class="step-chip emerald">主键点查 5 次</span>
+              </div>
+              <div style="margin-top: 7px; font-size: 13px; color: var(--text-3);">
+                B-Tree 叶子节点已按评论数降序排好，实现<strong style="color: var(--text-2);">零排序、零全表扫描、只扫 5 行</strong>。
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Q2: Index Write Trade-offs -->
+        <article class="module-card q2" data-module="write-impact">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="q-num">02</span>
+              索引对写入的影响（增删压测权衡）
+            </div>
+            <span class="q-badge amber">新增 · 索引维护代价</span>
+          </div>
+
+          <div class="card-body">
+            <div class="callout">
+              <strong>核心结论：</strong>插入须实时维护所有索引，高并发与大批量写入速率明显下降；按主键删除先查再打删除标记、不立刻重整索引，几乎无损；按名模糊删除反而靠 GIN 快速定位暴涨 <strong>154×</strong>。
+            </div>
+
+            <div class="panel" style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>压测场景</th>
+                    <th class="num">A: 仅主键</th>
+                    <th class="num">B: +2 B-Tree</th>
+                    <th class="num">C: +2 B-Tree + GIN</th>
+                    <th class="num">C vs A</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>单条连续插入 (1 SQL = 1 行)</td>
+                    <td class="num">10,362.7</td>
+                    <td class="num">9,872.2</td>
+                    <td class="num hi">8,835.8 QPS</td>
+                    <td class="num"><span class="tag tag-warn">-14.7%</span></td>
+                  </tr>
+                  <tr>
+                    <td>并发单条插入 (50 并发, 1 行)</td>
+                    <td class="num">31,874.8</td>
+                    <td class="num">27,349.1</td>
+                    <td class="num hi">23,108.8 QPS</td>
+                    <td class="num"><span class="tag tag-warn">-27.5%</span></td>
+                  </tr>
+                  <tr>
+                    <td>大批量插入 (1 SQL = 5,000 行)</td>
+                    <td class="num">70.2</td>
+                    <td class="num">21.3</td>
+                    <td class="num hi c-bad">9.4 QPS</td>
+                    <td class="num"><span class="tag tag-bad">-86.6%</span></td>
+                  </tr>
+                  <tr>
+                    <td>并发按主键删除 (50 并发, 1 行)</td>
+                    <td class="num">52,472.8</td>
+                    <td class="num">49,888.6</td>
+                    <td class="num hi">52,933.5 QPS</td>
+                    <td class="num"><span class="tag tag-flat">≈ 持平</span></td>
+                  </tr>
+                  <tr>
+                    <td>按名模糊删除 (<code>ILIKE</code>, 5 行)</td>
+                    <td class="num">27.4</td>
+                    <td class="num">27.2</td>
+                    <td class="num hi c-good">4,236.0 QPS</td>
+                    <td class="num"><span class="tag tag-good">154.6×</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+
+        <!-- Q3: Redis Seckill & Hot Data -->
+        <article class="module-card q3" data-module="redis-seckill">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="q-num">03</span>
+              Redis 热点数据处理（CS2 限量秒杀）
+            </div>
+            <span class="q-badge cyan">20 份兑换码 · 一人一单</span>
+          </div>
+
+          <div class="card-body">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">PG vs Redis 压测对比（5 轮 × 100 并发 × 2,000 次请求）</span>
+                <span class="panel-sub">每轮精准发 20 份 · 380 重复 · 1,600 售罄 · 0 错误</span>
+              </div>
+              <div class="bar-compare">
+                <div class="bar-row">
+                  <span class="bar-name">PostgreSQL</span>
+                  <div class="bar-track"><div class="bar-fill pg">1×</div></div>
+                  <div class="bar-stat"><strong>2,770.5</strong> req/s · P95 89.15ms</div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-name c-cyan">Redis 内存</span>
+                  <div class="bar-track"><div class="bar-fill redis">14.50× 吞吐 · P95 延迟降低 95%</div></div>
+                  <div class="bar-stat"><strong class="c-cyan">40,168.4</strong> req/s · P95 <b class="c-good">4.08ms</b></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">7 个核心 Redis Key 设计（<code>S = steam-seckill:{postgres-cs2-free-20}</code>）</span>
+                <span class="panel-sub">优势：内存快 · 挑战：持久化与一致性</span>
+              </div>
+              <div class="keys-grid">
+                <div class="k-row"><span class="k-type">STRING</span><span><code>icr:seckill:日期</code> (48h) 当日自增 ID</span></div>
+                <div class="k-row"><span class="k-type">STRING</span><span><code>S:ready</code> 标记 PG 库存已预热回填</span></div>
+                <div class="k-row"><span class="k-type">LIST</span><span><code>S:pool</code> 20 份未领走兑换码库存池</span></div>
+                <div class="k-row"><span class="k-type">HASH</span><span><code>S:claims</code> 一人一单去重 + 查码</span></div>
+                <div class="k-row"><span class="k-type">HASH</span><span><code>S:orders</code> 用户 → 64-bit 订单号</span></div>
+                <div class="k-row"><span class="k-type">STREAM</span><span><code>S:stream</code> 消费组异步落库队列</span></div>
+                <div class="k-row span2"><span class="k-type">LOCK</span><span><code>S:lock:persist:{userId}</code> (10s + Watchdog 续期) 后台消费者按用户加锁，防止重复并发写库</span></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Q4: Personal Library, Reco Engine & Cache Consistency -->
+        <article class="module-card q4" data-module="library-reco">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="q-num">04</span>
+              个人游戏库、推荐引擎与缓存一致性
+            </div>
+            <span class="q-badge purple">新增 · PG CTE + 版本号缓存</span>
+          </div>
+
+          <div class="card-body">
+            <div class="panel" style="padding: 10px 14px;">
+              <div class="panel-head" style="margin-bottom: 4px;">
+                <span class="panel-title">4.1 数据模型扩展</span>
+                <span class="panel-sub">支持已拥有 / 愿望单 / 收藏 / 评分 / 浏览足迹 / 不感兴趣 / 为我推荐</span>
+              </div>
+              <div style="font-size: 13.6px; color: var(--text-2); line-height: 1.45;">
+                新增 3 表：<code>user_games</code>、<code>user_ratings</code>、<code>user_game_history</code>（浏览足迹）；<code>users</code> 表新增 <code>library_version</code> 字段。
+              </div>
+            </div>
+
+            <div class="panel" style="padding: 10px 14px;">
+              <div class="panel-head" style="margin-bottom: 4px;">
+                <span class="panel-title">4.2 推荐引擎：PG CTE 数据库内直算</span>
+                <span class="panel-sub">4 维度各取 Top 8 · 缺维重分配 · 无记录兜底 ≥100 评价高口碑</span>
+              </div>
+              <div class="score-pills">
+                <span class="score-pill">收藏 <b class="c-good">+5</b></span>
+                <span class="score-pill">愿望单/在玩/通关 <b class="c-good">+2</b></span>
+                <span class="score-pill">高分评价 <b class="c-good">+3/+5</b></span>
+                <span class="score-pill">低分 <b class="c-bad">-3</b></span>
+                <span class="score-pill">浏览 <b class="c-cyan">+0.5</b> (上限 1.5)</span>
+                <span class="score-pill">剔除「不感兴趣」</span>
+              </div>
+              <div class="weight-bar" aria-label="候选游戏五维打分权重">
+                <div class="w-seg w-tag">标签 40%</div>
+                <div class="w-seg w-genre">类型 25%</div>
+                <div class="w-seg w-dev">开发商 15%</div>
+                <div class="w-seg w-steam">Steam 口碑 15%</div>
+                <div class="w-seg w-plat">5%</div>
+              </div>
+              <div style="font-size: 12.6px; color: var(--text-3);">
+                最右侧粉色为<strong style="color: #f472b6;">平台 5%</strong>；排除已入库 / 已评分 / 已忽略游戏，缺少某维度数据时自动调整分母重新分配权重。
+              </div>
+            </div>
+
+            <div class="panel" style="padding: 10px 14px;">
+              <div class="panel-head" style="margin-bottom: 6px;">
+                <span class="panel-title">4.3 推荐缓存与数据一致性</span>
+                <span class="panel-sub">版本号绑定，变更即精确刷新</span>
+              </div>
+              <div class="flow">
+                <span class="step-chip">收藏 / 评分入表</span>
+                <span class="arrow">→</span>
+                <span class="step-chip purple">library_version + 1</span>
+                <span class="arrow">→</span>
+                <span class="step-chip">PG CTE 重算推荐</span>
+                <span class="arrow">→</span>
+                <span class="step-chip purple">绑定版本推送 Redis</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Footer -->
+      <footer class="footer">
+        <span>技术栈：PostgreSQL（静态连接池 / pg_trgm GIN / 复合 B-Tree / CTE） · Redis（List / Hash / Stream / Watchdog 分布式锁 / 版本号缓存）</span>
+        <span>steam-game-app · 第六组 · 16:9 单页全景汇报</span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    function fitSlide() {
+      const slide = document.getElementById('slide');
+      const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+      slide.style.transform = `scale(${scale})`;
+    }
+    window.addEventListener('resize', fitSlide);
+    fitSlide();
+  </script>
+</body>
+</html>
