@@ -40,7 +40,10 @@ htmlcov/
 /benchmarks/*
 !/benchmarks/*.md
 
+steam-ppt-presentation.pdf
+
 # Runtime and temporary files
+~$*
 *.log
 *.pid
 *.pid.lock
